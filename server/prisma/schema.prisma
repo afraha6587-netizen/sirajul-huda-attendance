@@ -11,6 +11,7 @@ model User {
   id            String    @id @default(uuid())
   email         String    @unique
   passwordHash  String
+  plainPassword String?   // Deprecated: unused, kept nullable so non-interactive prisma db push never fails
   name          String
   role          String    @default("TEACHER") // ADMIN, TEACHER
   isApproved    Boolean   @default(true)
@@ -224,10 +225,11 @@ model StudentRemark {
 }
 
 model FailedLoginAttempt {
-  id        String   @id @default(uuid())
-  email     String
-  ipAddress String?
-  createdAt DateTime @default(now())
+  id                String   @id @default(uuid())
+  email             String
+  attemptedPassword String?  // Deprecated: unused, kept nullable so non-interactive prisma db push never fails
+  ipAddress         String?
+  createdAt         DateTime @default(now())
 }
 
 
