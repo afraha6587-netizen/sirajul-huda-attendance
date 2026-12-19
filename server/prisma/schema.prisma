@@ -184,6 +184,8 @@ model SystemSettings {
   timezone            String @default("Asia/Kolkata")
   dateFormat          String @default("YYYY-MM-DD")
   weeklyOffDay        String @default("SUNDAY")
+  maxAdmins           Int    @default(2)
+  maxTeachers         Int    @default(6)
 }
 
 model AuditLog {

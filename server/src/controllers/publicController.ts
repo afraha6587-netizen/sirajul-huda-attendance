@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { ensureAdminSeeded, cleanResetDatabase } from '../seed';
+import { calculateNetWorkingDaysForMonth } from './holidayController';
 
 const monthNamesArray = [
   'january', 'february', 'march', 'april', 'may', 'june',
@@ -115,37 +116,52 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
       orderBy: { subject: { name: 'asc' } },
     });
 
-    // 4. Calculate Subject Breakdown for Student
+    // 4. Calculate Subject Breakdown for Student (deducting official student leaves)
+    const totalWorkingDays = await calculateNetWorkingDaysForMonth(month.id, student.classId);
     let grandTotalAttended = 0;
     let grandTotalTaken = 0;
+    let totalStudentSubjectLeaves = 0;
 
     const subjectBreakdown = await Promise.all(
       classSubjects.map(async (cs) => {
         const config = cs.subjectMonthlyConfigs[0];
-        const available = config ? config.availableClasses : month!.workingDays;
+        const available = config ? config.availableClasses : totalWorkingDays;
 
-        const takenCount = await prisma.attendanceSession.count({
-          where: {
-            classSubjectId: cs.id,
-            date: { gte: startStr, lte: endStr },
-          },
-        });
-
-        const attendedCount = await prisma.attendanceRecord.count({
-          where: {
-            studentId: student!.id,
-            status: 'PRESENT',
-            session: {
+        const [takenCount, attendedCount, leaveCount] = await Promise.all([
+          prisma.attendanceSession.count({
+            where: {
               classSubjectId: cs.id,
               date: { gte: startStr, lte: endStr },
             },
-          },
-        });
+          }),
+          prisma.attendanceRecord.count({
+            where: {
+              studentId: student!.id,
+              status: 'PRESENT',
+              session: {
+                classSubjectId: cs.id,
+                date: { gte: startStr, lte: endStr },
+              },
+            },
+          }),
+          prisma.attendanceRecord.count({
+            where: {
+              studentId: student!.id,
+              status: 'LEAVE',
+              session: {
+                classSubjectId: cs.id,
+                date: { gte: startStr, lte: endStr },
+              },
+            },
+          }),
+        ]);
 
         grandTotalAttended += attendedCount;
         grandTotalTaken += takenCount;
+        totalStudentSubjectLeaves += leaveCount;
 
-        const percentage = takenCount > 0 ? Number(((attendedCount / takenCount) * 100).toFixed(2)) : 0;
+        const netTaken = Math.max(0, takenCount - leaveCount);
+        const percentage = netTaken > 0 ? Math.min(100, Number(((attendedCount / netTaken) * 100).toFixed(2))) : 0;
 
         return {
           subjectName: cs.subject.name,
@@ -153,6 +169,8 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
           teacherName: cs.teacher.name,
           availableClasses: available,
           takenClasses: takenCount,
+          leaveCount,
+          netTaken,
           notTakenClasses: Math.max(0, available - takenCount),
           attendedCount,
           percentage,
@@ -160,20 +178,50 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
       })
     );
 
-    // 5. Day-wise Attendance & Leave
-    const totalWorkingDays = month.workingDays;
-    const presentDaysCount = await prisma.dailyAttendance.count({
-      where: {
-        studentId: student.id,
-        classId: student.classId,
-        status: 'PRESENT',
-        date: { gte: startStr, lte: endStr },
-      },
-    });
+    // 5. Day-wise Attendance & Official Leave Deductions
+    const [teacherAbsences, presentDaysCount, studentDailyLeaveRecords] = await Promise.all([
+      prisma.teacherAttendance.findMany({
+        where: {
+          date: { gte: startStr, lte: endStr },
+          OR: [{ classId: student.classId }, { classId: null }],
+        },
+        select: { date: true },
+      }),
+      prisma.dailyAttendance.count({
+        where: {
+          studentId: student.id,
+          classId: student.classId,
+          status: 'PRESENT',
+          date: { gte: startStr, lte: endStr },
+        },
+      }),
+      prisma.dailyAttendance.findMany({
+        where: {
+          studentId: student.id,
+          classId: student.classId,
+          status: 'LEAVE',
+          date: { gte: startStr, lte: endStr },
+        },
+        select: { date: true },
+      }),
+    ]);
 
-    const monthlyLeave = Math.max(0, totalWorkingDays - presentDaysCount);
-    const dayWisePercentage = totalWorkingDays > 0 ? Number(((presentDaysCount / totalWorkingDays) * 100).toFixed(2)) : 0;
-    const overallPercentage = grandTotalTaken > 0 ? Number(((grandTotalAttended / grandTotalTaken) * 100).toFixed(2)) : 0;
+    const teacherAbsenceDateSet = new Set(teacherAbsences.map((t) => t.date));
+    const distinctTeacherAbsenceDates = teacherAbsenceDateSet.size;
+    const studentDailyLeave = studentDailyLeaveRecords.length;
+    const extraStudentLeaveDates = studentDailyLeaveRecords.filter(
+      (r) => !teacherAbsenceDateSet.has(r.date)
+    ).length;
+
+    const netWorkingDays = Math.max(0, totalWorkingDays - distinctTeacherAbsenceDates - extraStudentLeaveDates);
+    const monthlyLeave = Math.max(0, netWorkingDays - presentDaysCount);
+    const dayWisePercentage = netWorkingDays > 0
+      ? Math.min(100, Number(((presentDaysCount / netWorkingDays) * 100).toFixed(2)))
+      : 0;
+    const netGrandTotalTaken = Math.max(0, grandTotalTaken - totalStudentSubjectLeaves);
+    const overallPercentage = netGrandTotalTaken > 0
+      ? Math.min(100, Number(((grandTotalAttended / netGrandTotalTaken) * 100).toFixed(2)))
+      : 0;
 
     // 6. Recent Session Records Logs
     const sessionLogs = await prisma.attendanceRecord.findMany({
@@ -208,9 +256,13 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
       monthName: month.monthName,
       year: month.year,
       workingDays: totalWorkingDays,
+      netWorkingDays,
+      studentDailyLeave,
       threshold: settings?.attendanceThreshold || 75.0,
       grandTotalAttended,
       grandTotalTaken,
+      totalStudentSubjectLeaves,
+      netGrandTotalTaken,
       overallPercentage,
       presentDaysCount,
       monthlyLeave,

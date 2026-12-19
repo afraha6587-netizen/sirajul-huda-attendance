@@ -50,6 +50,8 @@ export async function ensureAdminSeeded() {
         timezone: 'Asia/Kolkata',
         dateFormat: 'YYYY-MM-DD',
         weeklyOffDay: 'SUNDAY',
+        maxAdmins: 2,
+        maxTeachers: 6,
       },
     });
   }

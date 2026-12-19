@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Edit2, Trash2, Shield, User, Key, Mail, Eye, EyeOff } from 'lucide-react';
+import { Plus, Edit2, Trash2, Shield, User, Key, Mail, Eye, EyeOff, Sliders, Save, CheckCircle2 } from 'lucide-react';
 import api from '../utils/api';
 import { User as UserType } from '../types';
 import { Navbar } from '../components/Navbar';
@@ -11,6 +11,12 @@ export const UsersPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [showPasswords, setShowPasswords] = useState<Record<string, boolean>>({});
   const [showModalPassword, setShowModalPassword] = useState(false);
+
+  // User limits state
+  const [maxAdmins, setMaxAdmins] = useState<number>(2);
+  const [maxTeachers, setMaxTeachers] = useState<number>(6);
+  const [savingLimits, setSavingLimits] = useState(false);
+  const [limitsSavedMsg, setLimitsSavedMsg] = useState('');
 
   // Modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -24,18 +30,47 @@ export const UsersPage: React.FC = () => {
 
   const fetchUsers = async () => {
     try {
-      const [uRes, fRes] = await Promise.all([
+      const [uRes, fRes, sRes] = await Promise.all([
         api.get('/users'),
         api.get('/users/failed-logins').catch(() => ({ data: [] })),
+        api.get('/settings').catch(() => ({ data: null })),
       ]);
       setUsers(uRes.data);
       setFailedLogins(fRes.data);
+      if (sRes.data) {
+        setMaxAdmins(Math.max(1, Number(sRes.data.maxAdmins) || 2));
+        setMaxTeachers(Math.max(1, Number(sRes.data.maxTeachers) || 6));
+      }
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
   };
+
+  const handleSaveLimits = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingLimits(true);
+    setLimitsSavedMsg('');
+    try {
+      const res = await api.put('/settings', {
+        maxAdmins: Math.max(1, Math.floor(Number(maxAdmins) || 1)),
+        maxTeachers: Math.max(1, Math.floor(Number(maxTeachers) || 1)),
+      });
+      setMaxAdmins(Math.max(1, Number(res.data.maxAdmins) || 2));
+      setMaxTeachers(Math.max(1, Number(res.data.maxTeachers) || 6));
+      setLimitsSavedMsg('User limits updated successfully!');
+      setTimeout(() => setLimitsSavedMsg(''), 3500);
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to update user limits');
+    } finally {
+      setSavingLimits(false);
+    }
+  };
+
+  const adminCount = users.filter((u) => u.role === 'ADMIN').length;
+  const teacherUserCount = users.filter((u) => u.role === 'TEACHER').length;
+  const totalLimit = maxAdmins + maxTeachers;
 
   useEffect(() => {
     fetchUsers();
@@ -94,7 +129,7 @@ export const UsersPage: React.FC = () => {
       <main className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">System User Accounts ({users.length})</h2>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">System User Accounts ({users.length}/{totalLimit})</h2>
             <p className="text-xs text-slate-500">Admins have full access while Teachers can access their assigned subjects</p>
           </div>
           <button
@@ -105,6 +140,100 @@ export const UsersPage: React.FC = () => {
             <span>Create New User Account</span>
           </button>
         </div>
+
+        {/* Configurable Application User Limits Card */}
+        <form onSubmit={handleSaveLimits} className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-brand-50 text-brand-700 border border-brand-200 flex items-center justify-center">
+                <Sliders className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Application User Limit Controls</h3>
+                <p className="text-[11px] text-slate-500">
+                  Increase or decrease the maximum allowed Super Admins and Teacher accounts across the app
+                </p>
+              </div>
+            </div>
+
+            <span className={`px-3 py-1 rounded-full text-[11px] font-extrabold border self-start sm:self-auto ${
+              users.length >= totalLimit
+                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}>
+              Total Used: {users.length} / {totalLimit}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <div className="bg-slate-50/70 rounded-xl p-3.5 border border-slate-200/70 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <label className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
+                  Max Super Admins
+                </label>
+                <span className={`font-extrabold ${adminCount >= maxAdmins ? 'text-rose-600' : 'text-purple-700'}`}>
+                  {adminCount} / {maxAdmins} used
+                </span>
+              </div>
+              <input
+                type="number"
+                min={1}
+                max={1000}
+                required
+                value={maxAdmins}
+                onChange={(e) => setMaxAdmins(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-extrabold text-slate-900 focus:border-brand-600 focus:outline-none"
+              />
+              {adminCount > maxAdmins && (
+                <p className="text-[10px] text-amber-700 font-semibold">
+                  Currently exceeds limit; new admins blocked until increased.
+                </p>
+              )}
+            </div>
+
+            <div className="bg-slate-50/70 rounded-xl p-3.5 border border-slate-200/70 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <label className="font-bold text-slate-700 uppercase tracking-wider text-[10px]">
+                  Max Teachers / Usthads
+                </label>
+                <span className={`font-extrabold ${teacherUserCount >= maxTeachers ? 'text-rose-600' : 'text-teal-700'}`}>
+                  {teacherUserCount} / {maxTeachers} used
+                </span>
+              </div>
+              <input
+                type="number"
+                min={1}
+                max={5000}
+                required
+                value={maxTeachers}
+                onChange={(e) => setMaxTeachers(Math.max(1, Number(e.target.value) || 1))}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-sm font-extrabold text-slate-900 focus:border-brand-600 focus:outline-none"
+              />
+              {teacherUserCount > maxTeachers && (
+                <p className="text-[10px] text-amber-700 font-semibold">
+                  Currently exceeds limit; new teachers blocked until increased.
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-2">
+              {limitsSavedMsg && (
+                <div className="text-[11px] font-bold text-emerald-700 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{limitsSavedMsg}</span>
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={savingLimits}
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+              >
+                <Save className="w-4 h-4" />
+                <span>{savingLimits ? 'Saving Limits...' : 'Save User Limits'}</span>
+              </button>
+            </div>
+          </div>
+        </form>
 
         {loading ? (
           <div className="p-12 text-center text-slate-400 text-xs">Loading user accounts...</div>

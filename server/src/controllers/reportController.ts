@@ -109,7 +109,8 @@ export const getMonthlyAttendanceReport = async (req: AuthRequest, res: Response
       },
     });
 
-    const distinctTeacherAbsenceDates = new Set(teacherAbsences.map((t) => t.date)).size;
+    const teacherAbsenceDateSet = new Set(teacherAbsences.map((t) => t.date));
+    const distinctTeacherAbsenceDates = teacherAbsenceDateSet.size;
 
     // Build Student Row Matrix
     const studentRows = await Promise.all(
@@ -146,9 +147,10 @@ export const getMonthlyAttendanceReport = async (req: AuthRequest, res: Response
             grandTotalAttended += attendedCount;
             totalStudentSubjectLeaves += leaveCount;
 
-            // Attendance percentage accurately reflects attended classes vs taken classes
-            const percentage = subj.takenClasses > 0
-              ? Number(((attendedCount / subj.takenClasses) * 100).toFixed(2))
+            // Deduct this student's official/excused LEAVE sessions from taken classes
+            const netTaken = Math.max(0, subj.takenClasses - leaveCount);
+            const percentage = netTaken > 0
+              ? Math.min(100, Number(((attendedCount / netTaken) * 100).toFixed(2)))
               : 0;
 
             return {
@@ -157,19 +159,20 @@ export const getMonthlyAttendanceReport = async (req: AuthRequest, res: Response
               attended: attendedCount,
               taken: subj.takenClasses,
               leaveCount,
-              netTaken: subj.takenClasses,
+              netTaken,
               percentage,
             };
           })
         );
 
-        // 1. SESSION-WISE (SUBJECT/PERIOD) ATTENDANCE TOTAL (Physical attended vs total sessions taken)
-        const sessionWisePercentage = grandTotalTaken > 0
-          ? Number(((grandTotalAttended / grandTotalTaken) * 100).toFixed(2))
+        // 1. SESSION-WISE (SUBJECT/PERIOD) ATTENDANCE TOTAL (Deducts this student's official leaves)
+        const sessionWiseNetTaken = Math.max(0, grandTotalTaken - totalStudentSubjectLeaves);
+        const sessionWisePercentage = sessionWiseNetTaken > 0
+          ? Math.min(100, Number(((grandTotalAttended / sessionWiseNetTaken) * 100).toFixed(2)))
           : 0;
 
-        // 2. DAY-WISE ATTENDANCE TOTAL (Calculated purely from daily attendance records)
-        const [presentDaysCount, studentDailyLeaveCount] = await Promise.all([
+        // 2. DAY-WISE ATTENDANCE TOTAL (Deducts class holidays, teacher absence & this student's official leaves)
+        const [presentDaysCount, studentDailyLeaveRecords] = await Promise.all([
           prisma.dailyAttendance.count({
             where: {
               studentId: student.id,
@@ -178,22 +181,35 @@ export const getMonthlyAttendanceReport = async (req: AuthRequest, res: Response
               date: { gte: startStr, lte: endStr },
             },
           }),
-          prisma.dailyAttendance.count({
+          prisma.dailyAttendance.findMany({
             where: {
               studentId: student.id,
               classId: cls.id,
               status: 'LEAVE',
               date: { gte: startStr, lte: endStr },
             },
+            select: { date: true },
           }),
         ]);
 
-        // Net working days reduced by teacher absence and class holidays
-        const dayWiseNetWorkingDays = Math.max(1, totalWorkingDays - distinctTeacherAbsenceDates);
-        const monthlyLeave = Math.max(0, totalWorkingDays - presentDaysCount);
-        const dayWisePercentage = Number(((presentDaysCount / dayWiseNetWorkingDays) * 100).toFixed(2));
+        const studentDailyLeaveCount = studentDailyLeaveRecords.length;
+        const extraStudentLeaveDates = studentDailyLeaveRecords.filter(
+          (r) => !teacherAbsenceDateSet.has(r.date)
+        ).length;
 
-        const isAtRisk = sessionWisePercentage < threshold || dayWisePercentage < threshold;
+        // Net working days reduced by teacher absence, class holidays, and this student's official/excused leaves
+        const dayWiseNetWorkingDays = Math.max(
+          0,
+          totalWorkingDays - distinctTeacherAbsenceDates - extraStudentLeaveDates
+        );
+        const monthlyLeave = Math.max(0, dayWiseNetWorkingDays - presentDaysCount);
+        const dayWisePercentage = dayWiseNetWorkingDays > 0
+          ? Math.min(100, Number(((presentDaysCount / dayWiseNetWorkingDays) * 100).toFixed(2)))
+          : 0;
+
+        const isAtRisk =
+          (sessionWiseNetTaken > 0 && sessionWisePercentage < threshold) ||
+          (dayWiseNetWorkingDays > 0 && dayWisePercentage < threshold);
 
         return {
           slNo: sIdx + 1,
@@ -208,7 +224,7 @@ export const getMonthlyAttendanceReport = async (req: AuthRequest, res: Response
           sessionWiseAttended: grandTotalAttended,
           sessionWiseTaken: grandTotalTaken,
           sessionWiseLeave: totalStudentSubjectLeaves,
-          sessionWiseNetTaken: grandTotalTaken,
+          sessionWiseNetTaken,
           sessionWisePercentage,
           overallPercentage: sessionWisePercentage, // Backward compatible alias
 
@@ -313,6 +329,7 @@ export const getDashboardStats = async (req: AuthRequest, res: Response) => {
       for (const c of classes) {
         const totalRecords = await prisma.attendanceRecord.count({
           where: {
+            status: { not: 'LEAVE' },
             session: { classId: c.id, date: { gte: startStr, lte: endStr } },
           },
         });
@@ -387,24 +404,33 @@ export const getStudentsAtRisk = async (req: AuthRequest, res: Response) => {
     const atRiskList: any[] = [];
 
     for (const student of students) {
-      const totalRecords = await prisma.attendanceRecord.count({
-        where: {
-          studentId: student.id,
-          session: { date: { gte: startStr, lte: endStr } },
-        },
-      });
+      const [totalRecords, leaveRecords, presentRecords] = await Promise.all([
+        prisma.attendanceRecord.count({
+          where: {
+            studentId: student.id,
+            status: { not: 'LEAVE' },
+            session: { date: { gte: startStr, lte: endStr } },
+          },
+        }),
+        prisma.attendanceRecord.count({
+          where: {
+            studentId: student.id,
+            status: 'LEAVE',
+            session: { date: { gte: startStr, lte: endStr } },
+          },
+        }),
+        prisma.attendanceRecord.count({
+          where: {
+            studentId: student.id,
+            status: 'PRESENT',
+            session: { date: { gte: startStr, lte: endStr } },
+          },
+        }),
+      ]);
 
       if (totalRecords === 0) continue;
 
-      const presentRecords = await prisma.attendanceRecord.count({
-        where: {
-          studentId: student.id,
-          status: 'PRESENT',
-          session: { date: { gte: startStr, lte: endStr } },
-        },
-      });
-
-      const percentage = Number(((presentRecords / totalRecords) * 100).toFixed(2));
+      const percentage = Math.min(100, Number(((presentRecords / totalRecords) * 100).toFixed(2)));
 
       if (percentage < threshold) {
         atRiskList.push({
@@ -415,6 +441,7 @@ export const getStudentsAtRisk = async (req: AuthRequest, res: Response) => {
           className: student.class.name,
           totalRecords,
           presentRecords,
+          leaveRecords,
           percentage,
           threshold,
         });

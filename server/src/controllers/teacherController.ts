@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../utils/prisma';
+import { getUserLimits } from '../utils/limits';
 import { AuthRequest } from '../middleware/auth';
 
 export const getTeachers = async (_req: AuthRequest, res: Response) => {
@@ -27,10 +28,11 @@ export const createTeacher = async (req: AuthRequest, res: Response) => {
   try {
     const { name, code, email, password } = req.body;
 
-    // Enforce Maximum 6 Teachers Limit
+    // Enforce configurable Teachers Limit from SystemSettings
+    const { maxTeachers } = await getUserLimits();
     const currentTeacherCount = await prisma.teacher.count();
-    if (currentTeacherCount >= 6) {
-      return res.status(400).json({ error: 'Maximum limit of 6 teachers reached. You cannot add more teachers.' });
+    if (currentTeacherCount >= maxTeachers) {
+      return res.status(400).json({ error: `Maximum limit of ${maxTeachers} teachers reached. Increase the limit in User Management or System Settings to add more.` });
     }
 
     if (!name || !code) {
@@ -45,6 +47,11 @@ export const createTeacher = async (req: AuthRequest, res: Response) => {
     let userId: string | undefined = undefined;
 
     if (email && password) {
+      const teacherUserCount = await prisma.user.count({ where: { role: 'TEACHER' } });
+      if (teacherUserCount >= maxTeachers) {
+        return res.status(400).json({ error: `Maximum limit of ${maxTeachers} Teacher login account(s) reached. Increase the limit in User Management or System Settings to add more.` });
+      }
+
       const existingUser = await prisma.user.findUnique({ where: { email } });
       if (existingUser) {
         return res.status(400).json({ error: `Email ${email} is already registered` });
@@ -163,10 +170,11 @@ export const approveTeacher = async (req: AuthRequest, res: Response) => {
       return res.status(404).json({ error: 'Teacher not found' });
     }
 
-    // Check active teacher limit of 6
+    // Check configurable active teacher limit from SystemSettings
+    const { maxTeachers } = await getUserLimits();
     const activeTeacherCount = await prisma.teacher.count({ where: { active: true } });
-    if (!teacher.active && activeTeacherCount >= 6) {
-      return res.status(400).json({ error: 'Maximum limit of 6 active teachers reached. Delete or deactivate a teacher first.' });
+    if (!teacher.active && activeTeacherCount >= maxTeachers) {
+      return res.status(400).json({ error: `Maximum limit of ${maxTeachers} active teachers reached. Increase the limit in User Management or System Settings, or deactivate a teacher first.` });
     }
 
     if (teacher.userId) {

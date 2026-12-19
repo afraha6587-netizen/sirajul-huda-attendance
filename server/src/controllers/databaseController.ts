@@ -400,6 +400,8 @@ export const restoreFullDatabaseBackup = async (req: AuthRequest, res: Response)
               timezone: db.settings.timezone || existingSettings.timezone,
               dateFormat: db.settings.dateFormat || existingSettings.dateFormat,
               weeklyOffDay: db.settings.weeklyOffDay || existingSettings.weeklyOffDay,
+              maxAdmins: db.settings.maxAdmins !== undefined ? Number(db.settings.maxAdmins) : existingSettings.maxAdmins,
+              maxTeachers: db.settings.maxTeachers !== undefined ? Number(db.settings.maxTeachers) : existingSettings.maxTeachers,
             },
           });
         } else {
@@ -407,10 +409,12 @@ export const restoreFullDatabaseBackup = async (req: AuthRequest, res: Response)
             data: {
               collegeName: db.settings.collegeName || 'Sirajul Huda College of Science and Integrated Studies, Nadapuram (Affiliated to Jamiathul Hind Al Islamiya)',
               logoUrl: db.settings.logoUrl || '',
-              attendanceThreshold: 75.0,
-              timezone: 'Asia/Kolkata',
-              dateFormat: 'YYYY-MM-DD',
-              weeklyOffDay: 'SUNDAY',
+              attendanceThreshold: Number(db.settings.attendanceThreshold) || 75.0,
+              timezone: db.settings.timezone || 'Asia/Kolkata',
+              dateFormat: db.settings.dateFormat || 'YYYY-MM-DD',
+              weeklyOffDay: db.settings.weeklyOffDay || 'SUNDAY',
+              maxAdmins: db.settings.maxAdmins !== undefined ? Number(db.settings.maxAdmins) : 2,
+              maxTeachers: db.settings.maxTeachers !== undefined ? Number(db.settings.maxTeachers) : 6,
             },
           });
         }

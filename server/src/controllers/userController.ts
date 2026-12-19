@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../utils/prisma';
+import { getUserLimits } from '../utils/limits';
 import { AuthRequest } from '../middleware/auth';
 
 export const getUsers = async (_req: AuthRequest, res: Response) => {
@@ -32,16 +33,17 @@ export const createUser = async (req: AuthRequest, res: Response) => {
     }
 
     const targetRole = role === 'ADMIN' ? 'ADMIN' : 'TEACHER';
+    const { maxAdmins, maxTeachers } = await getUserLimits();
 
     if (targetRole === 'ADMIN') {
       const adminCount = await prisma.user.count({ where: { role: 'ADMIN' } });
-      if (adminCount >= 2) {
-        return res.status(400).json({ error: 'Maximum limit of 2 Super Admins reached. You cannot create more Super Admins.' });
+      if (adminCount >= maxAdmins) {
+        return res.status(400).json({ error: `Maximum limit of ${maxAdmins} Super Admin(s) reached. Increase the user limit in User Management or System Settings to add more.` });
       }
     } else {
-      const teacherCount = await prisma.teacher.count();
-      if (teacherCount >= 6) {
-        return res.status(400).json({ error: 'Maximum limit of 6 teachers reached.' });
+      const teacherUserCount = await prisma.user.count({ where: { role: 'TEACHER' } });
+      if (teacherUserCount >= maxTeachers) {
+        return res.status(400).json({ error: `Maximum limit of ${maxTeachers} Teacher account(s) reached. Increase the user limit in User Management or System Settings to add more.` });
       }
     }
 
@@ -80,10 +82,18 @@ export const updateUser = async (req: AuthRequest, res: Response) => {
     const { id } = req.params;
     const { name, email, password, role } = req.body;
 
-    if (role === 'ADMIN') {
-      const adminCount = await prisma.user.count({ where: { role: 'ADMIN', NOT: { id } } });
-      if (adminCount >= 2) {
-        return res.status(400).json({ error: 'Maximum limit of 2 Super Admins reached.' });
+    if (role === 'ADMIN' || role === 'TEACHER') {
+      const { maxAdmins, maxTeachers } = await getUserLimits();
+      if (role === 'ADMIN') {
+        const adminCount = await prisma.user.count({ where: { role: 'ADMIN', NOT: { id } } });
+        if (adminCount >= maxAdmins) {
+          return res.status(400).json({ error: `Maximum limit of ${maxAdmins} Super Admin(s) reached. Increase the user limit to promote this account.` });
+        }
+      } else {
+        const teacherUserCount = await prisma.user.count({ where: { role: 'TEACHER', NOT: { id } } });
+        if (teacherUserCount >= maxTeachers) {
+          return res.status(400).json({ error: `Maximum limit of ${maxTeachers} Teacher account(s) reached. Increase the user limit first.` });
+        }
       }
     }
 

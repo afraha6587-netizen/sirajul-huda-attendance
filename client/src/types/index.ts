@@ -128,6 +128,9 @@ export interface MonthlySubjectStat {
   takenClasses: number;
   notTakenClasses: number;
   attended: number;
+  taken?: number;
+  leaveCount?: number;
+  netTaken?: number;
   percentage: number;
 }
 
@@ -198,4 +201,6 @@ export interface SystemSettings {
   timezone: string;
   dateFormat: string;
   weeklyOffDay?: string;
+  maxAdmins?: number;
+  maxTeachers?: number;
 }

@@ -12,6 +12,8 @@ export const SettingsPage: React.FC = () => {
     attendanceThreshold: 75.0,
     timezone: 'Asia/Kolkata',
     dateFormat: 'YYYY-MM-DD',
+    maxAdmins: 2,
+    maxTeachers: 6,
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -92,6 +94,50 @@ export const SettingsPage: React.FC = () => {
                   <option value="UTC">UTC</option>
                   <option value="America/New_York">America/New_York (EST)</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 space-y-4">
+              <div>
+                <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-brand-600" />
+                  <span>Application User Limits</span>
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Control the maximum number of Super Admin and Teacher accounts allowed in the application. Total limit: <strong className="text-slate-800">{(settings.maxAdmins ?? 2) + (settings.maxTeachers ?? 6)} users</strong>.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                    Max Super Admins Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    required
+                    value={settings.maxAdmins ?? 2}
+                    onChange={(e) => setSettings({ ...settings, maxAdmins: Math.max(1, Number(e.target.value) || 1) })}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-bold focus:border-brand-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+                    Max Teachers / Usthads Limit
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    required
+                    value={settings.maxTeachers ?? 6}
+                    onChange={(e) => setSettings({ ...settings, maxTeachers: Math.max(1, Number(e.target.value) || 1) })}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-bold focus:border-brand-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
               </div>
             </div>
 

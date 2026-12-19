@@ -85,6 +85,11 @@ export const StudentsAtRisk: React.FC = () => {
                       </td>
                       <td className="px-6 py-4 font-semibold text-slate-700">
                         {st.presentRecords} present out of {st.totalRecords} sessions
+                        {(st.leaveRecords || 0) > 0 && (
+                          <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                            {st.leaveRecords} Official Leave excluded
+                          </span>
+                        )}
                       </td>
                       <td className="px-6 py-4 text-right font-black text-rose-600 text-base">
                         {st.percentage}%

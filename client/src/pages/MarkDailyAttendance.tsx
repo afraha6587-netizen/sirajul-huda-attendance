@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle, Save, Sparkles, MessageSquare, AlertCircle, Lock } from 'lucide-react';
+import { CheckCircle2, XCircle, Clock, Save, Sparkles, MessageSquare, AlertCircle, Lock } from 'lucide-react';
 import api from '../utils/api';
 import { Class, Student } from '../types';
 import { Navbar } from '../components/Navbar';
@@ -136,6 +136,10 @@ export const MarkDailyAttendance: React.FC = () => {
     }
   };
 
+  const presentCount = Object.values(attendanceState).filter((s) => s === 'PRESENT').length;
+  const absentCount = Object.values(attendanceState).filter((s) => s === 'ABSENT').length;
+  const leaveCount = Object.values(attendanceState).filter((s) => s === 'LEAVE').length;
+
   return (
     <div className="flex-1 bg-surface-bg min-h-screen pb-12">
       <Navbar
@@ -210,7 +214,7 @@ export const MarkDailyAttendance: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => handleMarkAll('PRESENT')}
               disabled={Boolean(declaredLeave?.isLeave)}
@@ -219,10 +223,17 @@ export const MarkDailyAttendance: React.FC = () => {
               All Present
             </button>
             <button
+              onClick={() => handleMarkAll('ABSENT')}
+              disabled={Boolean(declaredLeave?.isLeave)}
+              className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold border border-rose-200 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              All Absent
+            </button>
+            <button
               onClick={() => handleMarkAll('LEAVE')}
               disabled={Boolean(declaredLeave?.isLeave)}
               className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200 disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Give leave to entire class today"
+              title="Mark official/excused leave for all students today (deducted from monthly working days)"
             >
               All Leave
             </button>
@@ -245,6 +256,19 @@ export const MarkDailyAttendance: React.FC = () => {
           </div>
         </div>
 
+        {/* Summary Counts & Leave Helper Note */}
+        <div className="bg-white rounded-2xl px-5 py-3.5 border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-5 font-bold">
+            <span className="text-slate-600">Total: <strong className="text-slate-900">{students.length}</strong></span>
+            <span className="text-emerald-700">Present: <strong className="text-emerald-800">{presentCount}</strong></span>
+            <span className="text-rose-600">Absent: <strong className="text-rose-700">{absentCount}</strong></span>
+            <span className="text-amber-700">Official Leave: <strong className="text-amber-800">{leaveCount}</strong></span>
+          </div>
+          <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full">
+            Official Leave deducts that day only from the selected student's total working days
+          </span>
+        </div>
+
         {successMessage && (
           <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-600" />
@@ -260,7 +284,7 @@ export const MarkDailyAttendance: React.FC = () => {
                   <th className="px-5 py-3.5 w-20">Roll No</th>
                   <th className="px-5 py-3.5 w-28">Reg Number</th>
                   <th className="px-5 py-3.5">Student Name</th>
-                  <th className="px-5 py-3.5 text-center w-52">Daily Status</th>
+                  <th className="px-5 py-3.5 text-center w-72">Daily Status</th>
                   <th className="px-5 py-3.5 text-center w-40">WhatsApp Parent Alert</th>
                 </tr>
               </thead>
@@ -280,7 +304,11 @@ export const MarkDailyAttendance: React.FC = () => {
                       <tr
                         key={st.id}
                         className={`hover:bg-slate-50/80 transition-colors ${
-                          status !== 'PRESENT' ? 'bg-rose-50/30' : ''
+                          status === 'ABSENT'
+                            ? 'bg-rose-50/30'
+                            : status === 'LEAVE'
+                            ? 'bg-amber-50/40'
+                            : ''
                         }`}
                       >
                         <td className="px-6 py-4 font-bold text-slate-900">#{st.rollNumber}</td>
@@ -289,14 +317,14 @@ export const MarkDailyAttendance: React.FC = () => {
                           {st.name}
                         </td>
                         <td className="px-6 py-4">
-                          <div className="flex items-center justify-center gap-3">
+                          <div className="flex items-center justify-center gap-2">
                             <button
                               type="button"
                               disabled={Boolean(declaredLeave?.isLeave)}
                               onClick={() => handleToggle(st.id, 'PRESENT')}
-                              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
                                 status === 'PRESENT'
-                                  ? 'bg-emerald-600 text-white shadow-md'
+                                  ? 'bg-emerald-600 text-white shadow-md ring-2 ring-emerald-400/50'
                                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                               } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : ''}`}
                             >
@@ -308,14 +336,29 @@ export const MarkDailyAttendance: React.FC = () => {
                               type="button"
                               disabled={Boolean(declaredLeave?.isLeave)}
                               onClick={() => handleToggle(st.id, 'ABSENT')}
-                              className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
                                 status === 'ABSENT'
-                                  ? 'bg-rose-600 text-white shadow-md'
+                                  ? 'bg-rose-600 text-white shadow-md ring-2 ring-rose-400/50'
                                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                               } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : ''}`}
                             >
                               <XCircle className="w-4 h-4" />
                               <span>Absent</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={Boolean(declaredLeave?.isLeave)}
+                              onClick={() => handleToggle(st.id, 'LEAVE')}
+                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
+                                status === 'LEAVE'
+                                  ? 'bg-amber-500 text-white shadow-md ring-2 ring-amber-400/50'
+                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : ''}`}
+                              title="Official / Excused Leave — deducts this day only from this student's total working days"
+                            >
+                              <Clock className="w-4 h-4" />
+                              <span>Leave</span>
                             </button>
                           </div>
                         </td>

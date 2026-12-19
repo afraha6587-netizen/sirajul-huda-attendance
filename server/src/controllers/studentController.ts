@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
+import { calculateNetWorkingDaysForMonth } from './holidayController';
 
 export const getStudents = async (req: Request, res: Response) => {
   try {
@@ -144,25 +145,38 @@ export const getStudentCertificate = async (req: Request, res: Response) => {
       include: { subject: true, teacher: true },
     });
 
+    const workingDays = await calculateNetWorkingDaysForMonth(month.id, student.classId);
+
     let totalAttended = 0;
     let totalTaken = 0;
+    let totalLeaves = 0;
 
     const subjectBreakdown = await Promise.all(
       classSubjects.map(async (cs) => {
-        const taken = await prisma.attendanceSession.count({
-          where: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
-        });
+        const [taken, attended, leaveCount] = await Promise.all([
+          prisma.attendanceSession.count({
+            where: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
+          }),
+          prisma.attendanceRecord.count({
+            where: {
+              studentId: student.id,
+              status: 'PRESENT',
+              session: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
+            },
+          }),
+          prisma.attendanceRecord.count({
+            where: {
+              studentId: student.id,
+              status: 'LEAVE',
+              session: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
+            },
+          }),
+        ]);
 
-        const attended = await prisma.attendanceRecord.count({
-          where: {
-            studentId: student.id,
-            status: 'PRESENT',
-            session: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
-          },
-        });
-
+        const netTaken = Math.max(0, taken - leaveCount);
         totalAttended += attended;
         totalTaken += taken;
+        totalLeaves += leaveCount;
 
         return {
           subjectName: cs.subject.name,
@@ -170,12 +184,15 @@ export const getStudentCertificate = async (req: Request, res: Response) => {
           teacherName: cs.teacher.name,
           attended,
           taken,
-          percentage: taken > 0 ? Number(((attended / taken) * 100).toFixed(2)) : 0,
+          leaveCount,
+          netTaken,
+          percentage: netTaken > 0 ? Math.min(100, Number(((attended / netTaken) * 100).toFixed(2))) : 0,
         };
       })
     );
 
-    const overallPercentage = totalTaken > 0 ? Number(((totalAttended / totalTaken) * 100).toFixed(2)) : 0;
+    const netTotalTaken = Math.max(0, totalTaken - totalLeaves);
+    const overallPercentage = netTotalTaken > 0 ? Math.min(100, Number(((totalAttended / netTotalTaken) * 100).toFixed(2))) : 0;
     const settings = await prisma.systemSettings.findFirst();
 
     res.json({
@@ -193,9 +210,11 @@ export const getStudentCertificate = async (req: Request, res: Response) => {
       },
       monthName: month.monthName,
       year: month.year,
-      workingDays: month.workingDays,
+      workingDays,
       totalAttended,
       totalTaken,
+      totalLeaves,
+      netTotalTaken,
       overallPercentage,
       isEligible: overallPercentage >= (settings?.attendanceThreshold || 75.0),
       subjectBreakdown,

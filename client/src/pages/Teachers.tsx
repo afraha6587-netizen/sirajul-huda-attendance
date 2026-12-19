@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Edit2, Trash2, UserCheck, Mail, Shield, BookOpen, Clock, AlertTriangle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import api from '../utils/api';
 import { Teacher } from '../types';
 import { Navbar } from '../components/Navbar';
@@ -7,6 +8,7 @@ import { Modal } from '../components/Modal';
 
 export const Teachers: React.FC = () => {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [maxTeachers, setMaxTeachers] = useState<number>(6);
   const [loading, setLoading] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -22,8 +24,14 @@ export const Teachers: React.FC = () => {
 
   const fetchTeachers = async () => {
     try {
-      const res = await api.get('/teachers');
-      setTeachers(res.data);
+      const [tRes, sRes] = await Promise.all([
+        api.get('/teachers'),
+        api.get('/settings').catch(() => ({ data: null })),
+      ]);
+      setTeachers(tRes.data);
+      if (sRes.data?.maxTeachers) {
+        setMaxTeachers(Math.max(1, Number(sRes.data.maxTeachers)));
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -116,27 +124,32 @@ export const Teachers: React.FC = () => {
           </div>
         )}
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-slate-900">Faculty & Teachers ({teachers.length}/6)</h2>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-lg font-bold text-slate-900">Faculty & Teachers ({teachers.length}/{maxTeachers})</h2>
               <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${
-                teachers.length >= 6
+                teachers.length >= maxTeachers
                   ? 'bg-rose-50 text-rose-700 border-rose-200'
                   : 'bg-emerald-50 text-emerald-700 border-emerald-200'
               }`}>
-                {teachers.length >= 6 ? 'Limit Reached (6 Max)' : `${6 - teachers.length} Available`}
+                {teachers.length >= maxTeachers ? `Limit Reached (${maxTeachers} Max)` : `${maxTeachers - teachers.length} Available`}
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">Maximum 6 teachers allowed. Admin can approve or add teachers.</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Maximum {maxTeachers} teachers allowed.{' '}
+              <Link to="/users" className="text-brand-600 font-bold underline hover:text-brand-700">
+                Change limit in User Management →
+              </Link>
+            </p>
           </div>
           <button
             onClick={() => handleOpenModal()}
-            disabled={teachers.length >= 6}
-            className="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={teachers.length >= maxTeachers}
+            className="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md flex items-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed self-start sm:self-auto"
           >
             <Plus className="w-4 h-4" />
-            <span>{teachers.length >= 6 ? 'Teacher Limit Reached' : 'Add New Teacher'}</span>
+            <span>{teachers.length >= maxTeachers ? 'Teacher Limit Reached' : 'Add New Teacher'}</span>
           </button>
         </div>
 

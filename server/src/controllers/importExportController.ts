@@ -2,6 +2,7 @@ import { Response } from 'express';
 import XLSX from 'xlsx';
 import { prisma } from '../utils/prisma';
 import { AuthRequest } from '../middleware/auth';
+import { calculateNetWorkingDaysForMonth } from './holidayController';
 
 // Helper to look up key in object case-insensitively with flexible column names
 function getRowValue(row: Record<string, any>, possibleKeys: string[]): string {
@@ -64,10 +65,12 @@ export const exportMonthlyReportToExcel = async (req: AuthRequest, res: Response
       orderBy: { subject: { name: 'asc' } },
     });
 
+    const totalWorkingDays = await calculateNetWorkingDaysForMonth(month.id, cls.id);
+
     const subjectSummaries = await Promise.all(
       classSubjects.map(async (cs, index) => {
         const config = cs.subjectMonthlyConfigs[0];
-        const available = config ? config.availableClasses : month.workingDays;
+        const available = config ? config.availableClasses : totalWorkingDays;
         const takenCount = await prisma.attendanceSession.count({
           where: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
         });
@@ -94,7 +97,8 @@ export const exportMonthlyReportToExcel = async (req: AuthRequest, res: Response
         OR: [{ classId: cls.id }, { classId: null }],
       },
     });
-    const distinctTeacherAbsenceDates = new Set(teacherAbsences.map((t) => t.date)).size;
+    const teacherAbsenceDateSet = new Set(teacherAbsences.map((t) => t.date));
+    const distinctTeacherAbsenceDates = teacherAbsenceDateSet.size;
 
     const excelRows: any[][] = [];
     excelRows.push([`${settings?.collegeName || 'Sirajul Huda College'} - CLASS ${cls.name} ATTENDANCE REPORT (${month.monthName.toUpperCase()} ${month.year})`]);
@@ -106,10 +110,13 @@ export const exportMonthlyReportToExcel = async (req: AuthRequest, res: Response
     }
     mainHeaders.push(
       'SESSION ATTENDED (PERIODS)',
+      'OFFICIAL PERIOD LEAVES',
+      'NET PERIODS',
       'SESSION WISE %',
       'WORKING DAYS',
       'PRESENT DAYS',
-      'STUDENT LEAVES',
+      'OFFICIAL LEAVE DAYS',
+      'ABSENT DAYS',
       'NET WORKING DAYS',
       'DAY WISE %'
     );
@@ -143,33 +150,47 @@ export const exportMonthlyReportToExcel = async (req: AuthRequest, res: Response
         totalStudentSubjectLeaves += leaveCount;
 
         const netTaken = Math.max(0, sub.takenClasses - leaveCount);
-        const pct = netTaken > 0 ? `${((attendedCount / netTaken) * 100).toFixed(2)}%` : '0%';
+        const pct = netTaken > 0 ? `${Math.min(100, (attendedCount / netTaken) * 100).toFixed(2)}%` : '0%';
         row.push(attendedCount, pct);
       }
 
-      // 1. SESSION-WISE ATTENDANCE TOTAL (Period / Subject Total)
+      // 1. SESSION-WISE ATTENDANCE TOTAL (Deducts this student's official leaves)
       const netGrandTotalTaken = Math.max(0, grandTotalTaken - totalStudentSubjectLeaves);
-      const sessionWisePct = netGrandTotalTaken > 0 ? `${((grandTotalAttended / netGrandTotalTaken) * 100).toFixed(2)}%` : '0%';
+      const sessionWisePct = netGrandTotalTaken > 0
+        ? `${Math.min(100, (grandTotalAttended / netGrandTotalTaken) * 100).toFixed(2)}%`
+        : '0%';
 
-      // 2. DAY-WISE ATTENDANCE TOTAL (Daily Roll-call Total)
-      const [presentDays, studentDailyLeave] = await Promise.all([
+      // 2. DAY-WISE ATTENDANCE TOTAL (Deducts class holidays, teacher absence & this student's official leaves)
+      const [presentDays, studentDailyLeaveRecords] = await Promise.all([
         prisma.dailyAttendance.count({
           where: { studentId: student.id, classId: cls.id, status: 'PRESENT', date: { gte: startStr, lte: endStr } },
         }),
-        prisma.dailyAttendance.count({
+        prisma.dailyAttendance.findMany({
           where: { studentId: student.id, classId: cls.id, status: 'LEAVE', date: { gte: startStr, lte: endStr } },
+          select: { date: true },
         }),
       ]);
 
-      const netWorkingDays = Math.max(1, month.workingDays - distinctTeacherAbsenceDates - studentDailyLeave);
-      const dayWisePct = `${((presentDays / netWorkingDays) * 100).toFixed(2)}%`;
+      const studentDailyLeave = studentDailyLeaveRecords.length;
+      const extraStudentLeaveDates = studentDailyLeaveRecords.filter(
+        (r) => !teacherAbsenceDateSet.has(r.date)
+      ).length;
+
+      const netWorkingDays = Math.max(0, totalWorkingDays - distinctTeacherAbsenceDates - extraStudentLeaveDates);
+      const absentDays = Math.max(0, netWorkingDays - presentDays);
+      const dayWisePct = netWorkingDays > 0
+        ? `${Math.min(100, (presentDays / netWorkingDays) * 100).toFixed(2)}%`
+        : '0%';
 
       row.push(
         grandTotalAttended,
+        totalStudentSubjectLeaves,
+        netGrandTotalTaken,
         sessionWisePct,
-        month.workingDays,
+        totalWorkingDays,
         presentDays,
         studentDailyLeave,
+        absentDays,
         netWorkingDays,
         dayWisePct
       );

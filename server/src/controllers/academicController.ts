@@ -210,7 +210,22 @@ export const getSettings = async (_req: AuthRequest, res: Response) => {
 
 export const updateSettings = async (req: AuthRequest, res: Response) => {
   try {
-    const { collegeName, logoUrl, attendanceThreshold, timezone, dateFormat } = req.body;
+    const { collegeName, logoUrl, attendanceThreshold, timezone, dateFormat, maxAdmins, maxTeachers } = req.body;
+
+    if (maxAdmins !== undefined) {
+      const parsedAdmins = Number(maxAdmins);
+      if (!Number.isInteger(parsedAdmins) || parsedAdmins < 1 || parsedAdmins > 1000) {
+        return res.status(400).json({ error: 'Max Super Admins limit must be a whole number between 1 and 1000' });
+      }
+    }
+
+    if (maxTeachers !== undefined) {
+      const parsedTeachers = Number(maxTeachers);
+      if (!Number.isInteger(parsedTeachers) || parsedTeachers < 1 || parsedTeachers > 5000) {
+        return res.status(400).json({ error: 'Max Teachers limit must be a whole number between 1 and 5000' });
+      }
+    }
+
     const updated = await prisma.systemSettings.upsert({
       where: { id: '1' },
       update: {
@@ -219,6 +234,8 @@ export const updateSettings = async (req: AuthRequest, res: Response) => {
         ...(attendanceThreshold !== undefined && { attendanceThreshold: Number(attendanceThreshold) }),
         ...(timezone && { timezone }),
         ...(dateFormat && { dateFormat }),
+        ...(maxAdmins !== undefined && { maxAdmins: Number(maxAdmins) }),
+        ...(maxTeachers !== undefined && { maxTeachers: Number(maxTeachers) }),
       },
       create: {
         id: '1',
@@ -227,6 +244,8 @@ export const updateSettings = async (req: AuthRequest, res: Response) => {
         attendanceThreshold: Number(attendanceThreshold) || 75.0,
         timezone: timezone || 'Asia/Kolkata',
         dateFormat: dateFormat || 'YYYY-MM-DD',
+        maxAdmins: maxAdmins !== undefined ? Number(maxAdmins) : 2,
+        maxTeachers: maxTeachers !== undefined ? Number(maxTeachers) : 6,
       },
     });
     res.json(updated);

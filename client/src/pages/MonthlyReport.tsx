@@ -266,7 +266,7 @@ export const MonthlyReport: React.FC = () => {
                     <th className="border border-slate-300 px-2 py-1.5 bg-emerald-100 text-emerald-950">ATT</th>
                     <th className="border border-slate-300 px-2 py-1.5 bg-emerald-200 text-emerald-950">%</th>
 
-                    <th className="border border-slate-300 px-2 py-1.5 bg-brand-100 text-brand-950">PRES / LEAVE</th>
+                    <th className="border border-slate-300 px-2 py-1.5 bg-brand-100 text-brand-950">PRES / ABS / LEAVE</th>
                     <th className="border border-slate-300 px-2 py-1.5 bg-brand-200 text-brand-950">%</th>
                   </tr>
                 </thead>
@@ -299,8 +299,20 @@ export const MonthlyReport: React.FC = () => {
                       {/* Subject Attendance Cells */}
                       {st.subjectStats.map((subStat) => (
                         <React.Fragment key={subStat.classSubjectId}>
-                          <td className="border border-slate-200 px-2 py-2.5 font-bold text-slate-800">
-                            {subStat.attended}
+                          <td
+                            className="border border-slate-200 px-2 py-2.5 font-bold text-slate-800"
+                            title={
+                              subStat.leaveCount
+                                ? `Attended ${subStat.attended} / Net ${subStat.netTaken ?? subStat.takenClasses} (${subStat.taken ?? subStat.takenClasses} taken - ${subStat.leaveCount} official leave)`
+                                : undefined
+                            }
+                          >
+                            <span>{subStat.attended}</span>
+                            {(subStat.leaveCount || 0) > 0 && (
+                              <span className="block text-[9px] font-bold text-amber-700">
+                                -{subStat.leaveCount}L
+                              </span>
+                            )}
                           </td>
                           <td
                             className={`border border-slate-200 px-2 py-2.5 font-black ${
@@ -315,8 +327,20 @@ export const MonthlyReport: React.FC = () => {
                       ))}
 
                       {/* Session-Wise Total Cells */}
-                      <td className="border border-slate-200 px-3 py-2.5 font-black bg-emerald-50/60 text-emerald-950">
-                        {st.sessionWiseAttended ?? st.grandTotalAttended}
+                      <td
+                        className="border border-slate-200 px-3 py-2.5 font-black bg-emerald-50/60 text-emerald-950"
+                        title={
+                          (st.sessionWiseLeave || 0) > 0
+                            ? `${st.sessionWiseAttended ?? st.grandTotalAttended} attended / ${st.sessionWiseNetTaken ?? st.grandTotalTaken} net periods (${st.sessionWiseTaken ?? st.grandTotalTaken} taken - ${st.sessionWiseLeave} official leave)`
+                            : undefined
+                        }
+                      >
+                        <span>{st.sessionWiseAttended ?? st.grandTotalAttended}</span>
+                        {(st.sessionWiseLeave || 0) > 0 && (
+                          <span className="block text-[9px] font-bold text-amber-700">
+                            Net {st.sessionWiseNetTaken} (-{st.sessionWiseLeave}L)
+                          </span>
+                        )}
                       </td>
                       <td
                         className={`border border-slate-200 px-3 py-2.5 font-black text-sm ${
@@ -329,9 +353,25 @@ export const MonthlyReport: React.FC = () => {
                       </td>
 
                       {/* Day Wise Attendance Cells */}
-                      <td className="border border-slate-200 px-3 py-2.5 font-bold bg-brand-50/50">
-                        <span className="text-emerald-700 font-black">{st.presentDays} P</span> /{' '}
-                        <span className="text-rose-600 font-black">{st.monthlyLeave} L</span>
+                      <td
+                        className="border border-slate-200 px-3 py-2.5 font-bold bg-brand-50/50"
+                        title={`Present: ${st.presentDays} | Absent: ${st.monthlyLeave} | Official Leave (deducted): ${st.studentDailyLeave || 0} | Net Working Days: ${st.netWorkingDays ?? st.workingDays}`}
+                      >
+                        <div className="whitespace-nowrap">
+                          <span className="text-emerald-700 font-black">{st.presentDays}P</span>{' / '}
+                          <span className="text-rose-600 font-black">{st.monthlyLeave}A</span>
+                          {(st.studentDailyLeave || 0) > 0 && (
+                            <>
+                              {' / '}
+                              <span className="text-amber-700 font-black">{st.studentDailyLeave}L</span>
+                            </>
+                          )}
+                        </div>
+                        {(st.studentDailyLeave || 0) > 0 && (
+                          <span className="block text-[9px] font-bold text-slate-500">
+                            Net {st.netWorkingDays ?? st.workingDays}d
+                          </span>
+                        )}
                       </td>
                       <td
                         className={`border border-slate-200 px-3 py-2.5 font-black text-sm ${

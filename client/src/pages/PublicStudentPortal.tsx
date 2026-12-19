@@ -337,8 +337,11 @@ export const PublicStudentPortal: React.FC = () => {
               {/* Metrics Overview Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-slate-900 rounded-2xl p-5 border border-slate-800">
-                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Total Working Days</p>
-                  <h4 className="text-2xl font-extrabold text-white mt-1">{studentData.workingDays} Days</h4>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Net Working Days</p>
+                  <h4 className="text-2xl font-extrabold text-white mt-1">{studentData.netWorkingDays ?? studentData.workingDays} Days</h4>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Total: {studentData.workingDays}d{(studentData.studentDailyLeave || 0) > 0 ? ` • Official Leave: -${studentData.studentDailyLeave}d` : ''}
+                  </p>
                 </div>
 
                 <div className="bg-slate-900 rounded-2xl p-5 border border-slate-800">
@@ -348,9 +351,9 @@ export const PublicStudentPortal: React.FC = () => {
                 </div>
 
                 <div className="bg-slate-900 rounded-2xl p-5 border border-slate-800">
-                  <p className="text-[10px] font-bold text-rose-400 uppercase tracking-wider">Monthly Leave / Absences</p>
+                  <p className="text-[10px] font-bold text-rose-400 uppercase tracking-wider">Absences (Excl. Official Leave)</p>
                   <h4 className="text-2xl font-extrabold text-rose-400 mt-1">{studentData.monthlyLeave} Days</h4>
-                  <p className="text-[11px] text-slate-400 mt-1">Working Days - Present Days</p>
+                  <p className="text-[11px] text-slate-400 mt-1">Net Working Days - Present Days</p>
                 </div>
               </div>
 
@@ -379,9 +382,15 @@ export const PublicStudentPortal: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs font-semibold text-slate-400">
+                      <div className="pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-400">
                         <span>Attended: <strong className="text-white">{sub.attendedCount}</strong></span>
-                        <span>Taken: <strong className="text-white">{sub.takenClasses}</strong></span>
+                        <span>
+                          {sub.leaveCount > 0 ? (
+                            <>Net Taken: <strong className="text-white">{sub.netTaken}</strong> <span className="text-amber-400">(-{sub.leaveCount}L)</span></>
+                          ) : (
+                            <>Taken: <strong className="text-white">{sub.takenClasses}</strong></>
+                          )}
+                        </span>
                         <span>Available: <strong className="text-slate-300">{sub.availableClasses}</strong></span>
                       </div>
                     </div>
@@ -425,6 +434,8 @@ export const PublicStudentPortal: React.FC = () => {
                                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                                   log.status === 'PRESENT'
                                     ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                                    : log.status === 'LEAVE'
+                                    ? 'bg-amber-950 text-amber-400 border border-amber-800'
                                     : 'bg-rose-950 text-rose-400 border border-rose-800'
                                 }`}
                               >

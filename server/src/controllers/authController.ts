@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../utils/prisma';
 import { AuthRequest, JWT_SECRET } from '../middleware/auth';
+import { getUserLimits } from '../utils/limits';
 import { ensureAdminSeeded } from '../seed';
 
 export const login = async (req: AuthRequest, res: Response) => {
@@ -110,10 +111,14 @@ export const registerTeacher = async (req: AuthRequest, res: Response) => {
   try {
     const { name, email, password, code } = req.body;
 
-    // Check teacher limit of 6
-    const teacherCount = await prisma.teacher.count();
-    if (teacherCount >= 6) {
-      return res.status(400).json({ error: 'Teacher registration limit reached (Maximum 6 teachers allowed).' });
+    // Check configurable teacher limit from SystemSettings
+    const { maxTeachers } = await getUserLimits();
+    const [teacherCount, teacherUserCount] = await Promise.all([
+      prisma.teacher.count(),
+      prisma.user.count({ where: { role: 'TEACHER' } }),
+    ]);
+    if (Math.max(teacherCount, teacherUserCount) >= maxTeachers) {
+      return res.status(400).json({ error: `Teacher registration limit reached (Maximum ${maxTeachers} teachers allowed). Please contact the Super Admin to increase the limit.` });
     }
 
     if (!name || !email || !password) {

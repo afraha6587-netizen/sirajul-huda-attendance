@@ -613,7 +613,16 @@ export const MarkAttendance: React.FC = () => {
                     const waUrl = generateWhatsAppUrl(st, stStatus);
 
                     return (
-                      <tr key={st.id} className={`hover:bg-slate-50/80 transition-colors ${stStatus !== 'PRESENT' ? 'bg-rose-50/30' : ''}`}>
+                      <tr
+                        key={st.id}
+                        className={`hover:bg-slate-50/80 transition-colors ${
+                          stStatus === 'ABSENT'
+                            ? 'bg-rose-50/30'
+                            : stStatus === 'LEAVE'
+                            ? 'bg-amber-50/40'
+                            : ''
+                        }`}
+                      >
                         <td className="px-6 py-4 font-bold text-slate-900">#{st.rollNumber}</td>
                         <td className="px-6 py-4 font-bold text-brand-700">{st.registerNumber}</td>
                         <td className="px-6 py-4 font-bold text-slate-900">{st.name}</td>
@@ -659,7 +668,7 @@ export const MarkAttendance: React.FC = () => {
                                   ? 'bg-amber-500 text-white shadow-sm ring-2 ring-amber-400/50'
                                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                               } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : isAlreadyMarked && !isEditing ? 'opacity-90 cursor-pointer' : ''}`}
-                              title={declaredLeave?.isLeave ? `Attendance closed: ${declaredLeave.reason}` : isAlreadyMarked && !isEditing ? 'Attendance is locked. Click to enter edit mode' : ''}
+                              title={declaredLeave?.isLeave ? `Attendance closed: ${declaredLeave.reason}` : isAlreadyMarked && !isEditing ? 'Attendance is locked. Click to enter edit mode' : 'Official / Excused Leave — deducted from this student\'s total classes & monthly working days'}
                             >
                               Leave
                             </button>
