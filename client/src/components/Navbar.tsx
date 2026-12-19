@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Calendar } from 'lucide-react';
 import { useAcademic } from '../context/AcademicContext';
 import { getHijriDateString } from '../utils/hijri';
@@ -8,7 +8,7 @@ interface NavbarProps {
   subtitle?: string;
 }
 
-export const Navbar: React.FC<NavbarProps> = ({ title, subtitle }) => {
+export const Navbar: React.FC<NavbarProps> = React.memo(({ title, subtitle }) => {
   const {
     academicYears,
     academicMonths,
@@ -20,10 +20,14 @@ export const Navbar: React.FC<NavbarProps> = ({ title, subtitle }) => {
     setSelectedDate,
   } = useAcademic();
 
-  const filteredMonths = academicMonths.filter(
-    (m) => !selectedYearId || m.academicYearId === selectedYearId
-  );
-  const displayMonths = filteredMonths.length > 0 ? filteredMonths : academicMonths;
+  const displayMonths = useMemo(() => {
+    const filtered = academicMonths.filter(
+      (m) => !selectedYearId || m.academicYearId === selectedYearId
+    );
+    return filtered.length > 0 ? filtered : academicMonths;
+  }, [academicMonths, selectedYearId]);
+
+  const hijriDate = useMemo(() => getHijriDateString(selectedDate), [selectedDate]);
 
   return (
     <header className="bg-white border-b border-slate-200/80 px-6 py-4 sticky top-0 z-20 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -89,11 +93,11 @@ export const Navbar: React.FC<NavbarProps> = ({ title, subtitle }) => {
               />
             </div>
             <span className="text-[9px] font-semibold text-teal-700 leading-tight">
-              🌙 {getHijriDateString(selectedDate)}
+              🌙 {hijriDate}
             </span>
           </div>
         </div>
       </div>
     </header>
   );
-};
+});

@@ -162,7 +162,7 @@ export const SettingsPage: React.FC = () => {
               <p className="text-xs text-slate-500 mt-0.5">Check for live deployments and force update installed application on phone/PC</p>
             </div>
             <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black uppercase">
-              PWA SW v4
+              PWA SW v12
             </span>
           </div>
 

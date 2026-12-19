@@ -25,7 +25,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import api from '../utils/api';
 
-export const Sidebar: React.FC = () => {
+export const Sidebar: React.FC = React.memo(() => {
   const { user, isAdmin, logout } = useAuth();
   const [collegeName, setCollegeName] = useState<string>('Sirajul Huda College');
 
@@ -159,4 +159,4 @@ export const Sidebar: React.FC = () => {
       </div>
     </aside>
   );
-};
+});

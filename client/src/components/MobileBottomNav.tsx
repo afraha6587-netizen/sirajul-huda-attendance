@@ -21,6 +21,7 @@ import {
   Link2,
   LogOut,
   Search,
+  Database,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -47,6 +48,7 @@ export const MobileBottomNav: React.FC = () => {
         { label: 'Monthly Report', path: '/monthly-report', icon: FileSpreadsheet },
         { label: 'Students at Risk', path: '/at-risk', icon: AlertTriangle },
         { label: 'Import / Export', path: '/import-export', icon: Upload },
+        { label: 'Database & Backup', path: '/database', icon: Database },
         { label: 'User Accounts', path: '/users', icon: Shield },
         { label: 'Settings', path: '/settings', icon: Settings },
       ]
@@ -94,7 +96,12 @@ export const MobileBottomNav: React.FC = () => {
 
       {/* Mobile Drawer Overlay */}
       {isDrawerOpen && (
-        <div className="md:hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex justify-end">
+        <div
+          className="md:hidden fixed inset-0 z-50 bg-slate-950/75 flex justify-end"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsDrawerOpen(false);
+          }}
+        >
           <div className="w-4/5 max-w-xs bg-slate-900 text-slate-300 min-h-full p-5 flex flex-col justify-between shadow-2xl border-l border-slate-800 animate-in slide-in-from-right duration-200">
             <div>
               <div className="flex items-center justify-between pb-4 border-b border-slate-800">

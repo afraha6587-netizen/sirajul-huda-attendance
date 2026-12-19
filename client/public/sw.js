@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shc-attendance-v11';
+const CACHE_NAME = 'shc-attendance-v12';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.json',
@@ -44,6 +44,9 @@ self.addEventListener('message', (event) => {
 
 // Fetch Event: Stale-While-Revalidate for static assets (instant load < 50ms)
 self.addEventListener('fetch', (event) => {
+  // Ignore non-http(s) requests (e.g. browser extensions)
+  if (!event.request.url.startsWith('http')) return;
+
   // Always fetch HTML navigation and API requests directly from Network with Cache Fallback
   if (event.request.mode === 'navigate' || event.request.url.includes('/api/')) {
     event.respondWith(
