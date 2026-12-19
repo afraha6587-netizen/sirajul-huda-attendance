@@ -18,6 +18,7 @@ import { AcademicMonth, AcademicYear } from '../types';
 import { Navbar } from '../components/Navbar';
 import { Modal } from '../components/Modal';
 import { useAcademic } from '../context/AcademicContext';
+import { getTodayDateString } from '../utils/date';
 
 export const HolidaysPage: React.FC = () => {
   const navigate = useNavigate();
@@ -26,6 +27,7 @@ export const HolidaysPage: React.FC = () => {
     academicMonths,
     selectedYearId,
     selectedMonthId,
+    todayDate,
     setSelectedYearId,
     setSelectedMonthId,
   } = useAcademic();
@@ -89,7 +91,7 @@ export const HolidaysPage: React.FC = () => {
   };
 
   const handleOpenModal = (presetDate?: string) => {
-    const defaultDate = presetDate || new Date().toISOString().split('T')[0];
+    const defaultDate = presetDate || todayDate || getTodayDateString();
     setFormData({
       title: '',
       startDate: defaultDate,
@@ -274,13 +276,16 @@ export const HolidaysPage: React.FC = () => {
                     const isClassLeave = day.holidayType === 'CLASS_LEAVE';
                     const isHoliday = day.isHoliday && !isSun && !isHostelLeave && !isClassLeave;
                     const classLeaves: any[] = Array.isArray(day.classLeaves) ? day.classLeaves : [];
+                    const isTodayCell = day.dateString === todayDate;
 
                     return (
                       <div
                         key={day.dayNumber}
                         onClick={() => setSelectedDayDetail(day)}
                         className={`h-28 p-3 flex flex-col justify-between transition-all cursor-pointer hover:bg-brand-50/80 group border-b border-r border-slate-100 relative overflow-hidden ${
-                          isSun
+                          isTodayCell
+                            ? 'ring-2 ring-inset ring-brand-500 bg-brand-50/50'
+                            : isSun
                             ? 'bg-rose-50/40'
                             : isHostelLeave
                             ? 'bg-purple-50/50'
@@ -294,7 +299,9 @@ export const HolidaysPage: React.FC = () => {
                         <div className="flex items-start justify-between">
                           <span
                             className={`text-sm font-extrabold px-2 py-0.5 rounded-lg ${
-                              isSun
+                              isTodayCell
+                                ? 'bg-brand-600 text-white shadow-sm'
+                                : isSun
                                 ? 'bg-rose-100 text-rose-800'
                                 : 'text-slate-800 group-hover:bg-brand-600 group-hover:text-white'
                             }`}
@@ -302,7 +309,7 @@ export const HolidaysPage: React.FC = () => {
                             {day.dayNumber}
                           </span>
                           <span className="text-[10px] text-slate-400 uppercase font-semibold">
-                            {day.weekdayName}
+                            {isTodayCell ? 'TODAY' : day.weekdayName}
                           </span>
                         </div>
 

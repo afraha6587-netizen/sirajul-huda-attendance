@@ -15,9 +15,12 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({ title, subtitle }) =>
     selectedYearId,
     selectedMonthId,
     selectedDate,
+    todayDate,
+    timezone,
     setSelectedYearId,
     setSelectedMonthId,
     setSelectedDate,
+    resetToToday,
   } = useAcademic();
 
   const displayMonths = useMemo(() => {
@@ -27,7 +30,11 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({ title, subtitle }) =>
     return filtered.length > 0 ? filtered : academicMonths;
   }, [academicMonths, selectedYearId]);
 
-  const hijriDate = useMemo(() => getHijriDateString(selectedDate), [selectedDate]);
+  const hijriDate = useMemo(
+    () => getHijriDateString(selectedDate, timezone),
+    [selectedDate, timezone]
+  );
+  const isToday = selectedDate === todayDate;
 
   return (
     <header className="bg-white border-b border-slate-200/80 px-6 py-4 sticky top-0 z-20 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -91,6 +98,16 @@ export const Navbar: React.FC<NavbarProps> = React.memo(({ title, subtitle }) =>
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="bg-transparent text-xs font-black text-brand-950 focus:outline-none cursor-pointer"
               />
+              {!isToday && (
+                <button
+                  type="button"
+                  onClick={resetToToday}
+                  className="px-1.5 py-0.5 rounded-md bg-brand-600 hover:bg-brand-700 text-white text-[9px] font-extrabold uppercase tracking-wider transition-colors cursor-pointer"
+                  title={`Reset date to today (${todayDate})`}
+                >
+                  Today
+                </button>
+              )}
             </div>
             <span className="text-[9px] font-semibold text-teal-700 leading-tight">
               🌙 {hijriDate}

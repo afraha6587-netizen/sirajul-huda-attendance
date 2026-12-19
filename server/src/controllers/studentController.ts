@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { calculateNetWorkingDaysForMonth } from './holidayController';
+import { getTodayDateString } from '../utils/date';
 
 export const getStudents = async (req: Request, res: Response) => {
   try {
@@ -197,7 +198,7 @@ export const getStudentCertificate = async (req: Request, res: Response) => {
 
     res.json({
       certificateNo: `SHC-NOC-${student.registerNumber}-${month.year}`,
-      issueDate: new Date().toISOString().split('T')[0],
+      issueDate: getTodayDateString(settings?.timezone),
       collegeName: 'Sirajul Huda College of Science and Integrated Studies, Nadapuram',
       university: 'Jamiathul Hind Al Islamiya',
       student: {

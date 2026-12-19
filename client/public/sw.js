@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shc-attendance-v12';
+const CACHE_NAME = 'shc-attendance-v13';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.json',

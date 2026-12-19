@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { ensureAdminSeeded, cleanResetDatabase } from '../seed';
 import { calculateNetWorkingDaysForMonth } from './holidayController';
+import { getCurrentYearMonth, getTodayDateString } from '../utils/date';
 
 const monthNamesArray = [
   'january', 'february', 'march', 'april', 'may', 'june',
@@ -65,9 +66,8 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
     }
 
     if (!month) {
-      const now = new Date();
-      const currentMonthName = now.toLocaleString('default', { month: 'long' }).toLowerCase();
-      const currentYear = now.getFullYear();
+      const settingsForTz = await prisma.systemSettings.findFirst({ select: { timezone: true } });
+      const { year: currentYear, monthName: currentMonthName } = getCurrentYearMonth(settingsForTz?.timezone);
 
       month = await prisma.academicMonth.findFirst({
         where: {
@@ -362,7 +362,7 @@ export const getPublicStudentCertificate = async (req: Request, res: Response) =
 
     res.json({
       certificateNo: `SHC-NOC-${student.registerNumber}-${month.year}`,
-      issueDate: new Date().toISOString().split('T')[0],
+      issueDate: getTodayDateString(settings?.timezone),
       collegeName: settings?.collegeName || 'Sirajul Huda College of Science and Integrated Studies, Nadapuram',
       university: 'Jamiathul Hind Al Islamiya',
       student: {

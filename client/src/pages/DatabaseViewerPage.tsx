@@ -3,6 +3,7 @@ import { Database, Download, HardDrive, Table, RefreshCw, ShieldCheck, CheckCirc
 import JSZip from 'jszip';
 import api from '../utils/api';
 import { Navbar } from '../components/Navbar';
+import { getTodayDateString } from '../utils/date';
 
 export const DatabaseViewerPage: React.FC = () => {
   const [overview, setOverview] = useState<any>(null);
@@ -93,7 +94,7 @@ export const DatabaseViewerPage: React.FC = () => {
       const res = await api.get('/database/backup');
       const dataStr = typeof res.data === 'string' ? res.data : JSON.stringify(res.data, null, 2);
       const blob = new Blob([dataStr], { type: 'application/json' });
-      const dateStr = new Date().toISOString().split('T')[0];
+      const dateStr = getTodayDateString();
       downloadBlobAsFile(blob, `Sirajul_Huda_Database_Backup_${dateStr}.json`);
     } catch (err: any) {
       console.error('Failed to download database backup:', err);
@@ -109,7 +110,7 @@ export const DatabaseViewerPage: React.FC = () => {
     try {
       const res = await api.get('/database/backup-zip', { responseType: 'blob' });
       const zipBlob = new Blob([res.data], { type: 'application/zip' });
-      const dateStr = new Date().toISOString().split('T')[0];
+      const dateStr = getTodayDateString();
       downloadBlobAsFile(zipBlob, `Sirajul_Huda_ZPlus_Database_Backup_${dateStr}.zip`);
     } catch (err: any) {
       console.error('Failed to download ZIP backup:', err);
@@ -169,7 +170,7 @@ export const DatabaseViewerPage: React.FC = () => {
         if (Array.isArray(marked.dailyWise)) zip.file('marked_daily_attendance.json', JSON.stringify(marked.dailyWise, null, 2));
 
         const zipBlob = await zip.generateAsync({ type: 'blob' });
-        const dateStr = new Date().toISOString().split('T')[0];
+        const dateStr = getTodayDateString();
         downloadBlobAsFile(zipBlob, `Sirajul_Huda_ZPlus_Database_Backup_${dateStr}.zip`);
       } catch (fallbackErr: any) {
         const errMsg = fallbackErr.response?.data?.error || fallbackErr.message || 'Failed to download ZIP database backup.';

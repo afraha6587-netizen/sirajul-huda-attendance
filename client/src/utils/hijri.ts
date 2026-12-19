@@ -1,10 +1,25 @@
-export const getHijriDateString = (dateInput?: string | Date): string => {
+import { DEFAULT_TIMEZONE, parseCalendarDateUTC } from './date';
+
+export const getHijriDateString = (dateInput?: string | Date, timeZone?: string | null): string => {
   try {
-    const d = dateInput ? new Date(dateInput) : new Date();
-    if (isNaN(d.getTime())) return '';
+    let d: Date;
+    let formatTimeZone: string;
+
+    if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+      const parsed = parseCalendarDateUTC(dateInput);
+      if (!parsed) return '';
+      d = parsed;
+      // Parsed at 12:00 UTC so formatting in UTC always matches the exact calendar day
+      formatTimeZone = 'UTC';
+    } else {
+      d = dateInput ? new Date(dateInput) : new Date();
+      if (isNaN(d.getTime())) return '';
+      formatTimeZone = String(timeZone || '').trim() || DEFAULT_TIMEZONE;
+    }
 
     // Convert date using Intl Islamic Umm al-Qura calendar
     const formatter = new Intl.DateTimeFormat('en-US-u-ca-islamic-uma', {
+      timeZone: formatTimeZone,
       day: 'numeric',
       month: 'long',
       year: 'numeric',
@@ -22,7 +37,7 @@ export const getHijriDateString = (dateInput?: string | Date): string => {
     });
 
     return `${day} ${month} ${year} AH`;
-  } catch (e) {
+  } catch {
     return '';
   }
 };

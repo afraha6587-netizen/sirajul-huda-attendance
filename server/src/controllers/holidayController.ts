@@ -30,7 +30,7 @@ export async function calculateNetWorkingDaysForMonth(academicMonthId: string, c
   if (!month) return 23;
 
   const monthIdx = MONTH_MAP[month.monthName.toLowerCase()] ?? 6;
-  const totalDaysInMonth = new Date(month.year, monthIdx + 1, 0).getDate();
+  const totalDaysInMonth = new Date(Date.UTC(month.year, monthIdx + 1, 0)).getUTCDate();
   const weeklyOffIdx = getWeeklyOffDayIndex(month.academicYear?.weeklyOffDay);
 
   // Fetch all declared holidays affecting working days for this academic year
@@ -53,8 +53,8 @@ export async function calculateNetWorkingDaysForMonth(academicMonthId: string, c
   let workingDaysCount = 0;
 
   for (let dayNum = 1; dayNum <= totalDaysInMonth; dayNum++) {
-    const dateObj = new Date(month.year, monthIdx, dayNum);
-    const isWeeklyOff = dateObj.getDay() === weeklyOffIdx;
+    const dateObj = new Date(Date.UTC(month.year, monthIdx, dayNum, 12, 0, 0));
+    const isWeeklyOff = dateObj.getUTCDay() === weeklyOffIdx;
 
     const dayStr = dayNum < 10 ? `0${dayNum}` : `${dayNum}`;
     const monthNumStr = (monthIdx + 1) < 10 ? `0${monthIdx + 1}` : `${monthIdx + 1}`;
@@ -226,8 +226,8 @@ export const getCalendarMonthGrid = async (req: Request, res: Response) => {
     const netWorkingDays = await calculateNetWorkingDaysForMonth(month.id, classId ? String(classId) : undefined);
 
     const monthIdx = MONTH_MAP[month.monthName.toLowerCase()] ?? 6;
-    const totalDaysInMonth = new Date(month.year, monthIdx + 1, 0).getDate();
-    const firstDayWeekday = new Date(month.year, monthIdx, 1).getDay(); // 0 = Sun, 1 = Mon ...
+    const totalDaysInMonth = new Date(Date.UTC(month.year, monthIdx + 1, 0)).getUTCDate();
+    const firstDayWeekday = new Date(Date.UTC(month.year, monthIdx, 1, 12, 0, 0)).getUTCDay(); // 0 = Sun, 1 = Mon ...
 
     const monthStartStr = `${month.year}-${String(monthIdx + 1).padStart(2, '0')}-01`;
     const monthEndStr = `${month.year}-${String(monthIdx + 1).padStart(2, '0')}-${String(totalDaysInMonth).padStart(2, '0')}`;
@@ -255,12 +255,12 @@ export const getCalendarMonthGrid = async (req: Request, res: Response) => {
     let holidayCount = 0;
 
     for (let dayNum = 1; dayNum <= totalDaysInMonth; dayNum++) {
-      const dateObj = new Date(month.year, monthIdx, dayNum);
+      const dateObj = new Date(Date.UTC(month.year, monthIdx, dayNum, 12, 0, 0));
       const dayStr = dayNum < 10 ? `0${dayNum}` : `${dayNum}`;
       const monthNumStr = (monthIdx + 1) < 10 ? `0${monthIdx + 1}` : `${monthIdx + 1}`;
       const fullDateStr = `${month.year}-${monthNumStr}-${dayStr}`;
 
-      const isWeeklyOff = dateObj.getDay() === weeklyOffIdx;
+      const isWeeklyOff = dateObj.getUTCDay() === weeklyOffIdx;
       if (isWeeklyOff) sundayCount++;
 
       const matchingAll = declaredHolidays.filter(
@@ -297,8 +297,8 @@ export const getCalendarMonthGrid = async (req: Request, res: Response) => {
       calendarDays.push({
         dayNumber: dayNum,
         dateString: fullDateStr,
-        weekdayName: dateObj.toLocaleDateString('en-US', { weekday: 'short' }),
-        weekdayIndex: dateObj.getDay(),
+        weekdayName: dateObj.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+        weekdayIndex: dateObj.getUTCDay(),
         isSunday: isWeeklyOff,
         isWeeklyOff,
         isHoliday: isHolidayForScope,

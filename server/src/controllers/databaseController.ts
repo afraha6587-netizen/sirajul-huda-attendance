@@ -2,6 +2,7 @@ import { Response } from 'express';
 import AdmZip from 'adm-zip';
 import { prisma } from '../utils/prisma';
 import { AuthRequest } from '../middleware/auth';
+import { getTodayDateString } from '../utils/date';
 
 export const getDatabaseOverview = async (_req: AuthRequest, res: Response) => {
   try {
@@ -345,7 +346,7 @@ export const exportFullDatabaseBackup = async (_req: AuthRequest, res: Response)
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename=Sirajul_Huda_Database_Backup_${new Date().toISOString().split('T')[0]}.json`
+      `attachment; filename=Sirajul_Huda_Database_Backup_${getTodayDateString(data.settings?.timezone)}.json`
     );
     res.send(JSON.stringify(backupData, null, 2));
   } catch (error: any) {
@@ -444,7 +445,7 @@ export const exportZipDatabaseBackup = async (_req: AuthRequest, res: Response) 
       create: { id: '1', lastBackupAt: new Date() },
     }).catch(() => {});
 
-    const dateStr = new Date().toISOString().split('T')[0];
+    const dateStr = getTodayDateString(data.settings?.timezone);
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
     res.setHeader(
@@ -1262,7 +1263,7 @@ export const restoreFullDatabaseBackup = async (req: AuthRequest, res: Response)
           const resolvedMonthId = h.monthId ? monthIdMap[h.monthId] || h.monthId : null;
           if (!resolvedYearId) continue;
 
-          const startDate = h.startDate || h.date || new Date().toISOString().split('T')[0];
+          const startDate = h.startDate || h.date || getTodayDateString();
           const endDate = h.endDate || startDate;
 
           await prisma.institutionHoliday.upsert({

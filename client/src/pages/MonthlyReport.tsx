@@ -4,6 +4,7 @@ import api from '../utils/api';
 import { Class, AcademicMonth, MonthlyReportData } from '../types';
 import { Navbar } from '../components/Navbar';
 import { useAcademic } from '../context/AcademicContext';
+import { getCurrentYearMonth } from '../utils/date';
 
 export const MonthlyReport: React.FC = () => {
   const { selectedMonthId, setSelectedMonthId } = useAcademic();
@@ -28,10 +29,9 @@ export const MonthlyReport: React.FC = () => {
       }
 
       if (mList.length > 0 && !selectedMonthId) {
-        const now = new Date();
-        const currentMonthName = now.toLocaleString('default', { month: 'long' }).toLowerCase();
+        const { year, monthName } = getCurrentYearMonth();
         const matchingMonth = mList.find(
-          (m: AcademicMonth) => m.monthName.toLowerCase() === currentMonthName && m.year === now.getFullYear()
+          (m: AcademicMonth) => m.monthName.toLowerCase() === monthName && m.year === year
         );
         if (matchingMonth) {
           setSelectedMonthId(matchingMonth.id);

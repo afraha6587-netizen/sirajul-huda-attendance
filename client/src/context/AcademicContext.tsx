@@ -1,6 +1,12 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import api from '../utils/api';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import api, { clearApiCache } from '../utils/api';
 import { AcademicYear, AcademicMonth } from '../types';
+import {
+  DEFAULT_TIMEZONE,
+  MONTH_NAMES,
+  getCurrentYearMonth,
+  getTodayDateString,
+} from '../utils/date';
 
 interface AcademicContextType {
   academicYears: AcademicYear[];
@@ -8,111 +14,176 @@ interface AcademicContextType {
   selectedYearId: string;
   selectedMonthId: string;
   selectedDate: string;
+  todayDate: string;
+  timezone: string;
   setSelectedYearId: (id: string) => void;
   setSelectedMonthId: (id: string) => void;
   setSelectedDate: (date: string) => void;
+  resetToToday: () => void;
   refreshAcademicData: () => Promise<void>;
 }
 
-const monthNamesArray = [
-  'january', 'february', 'march', 'april', 'may', 'june',
-  'july', 'august', 'september', 'october', 'november', 'december',
-];
+const DATE_STORAGE_KEY = 'shc_selected_date';
+const DATE_STAMP_KEY = 'shc_selected_date_day';
+const MONTH_STORAGE_KEY = 'shc_selected_month_id';
+const MONTH_STAMP_KEY = 'shc_selected_month_day';
+const YEAR_STORAGE_KEY = 'shc_selected_year_id';
+
+function readInitialDate(tz: string): string {
+  const today = getTodayDateString(tz);
+  const storedDate = localStorage.getItem(DATE_STORAGE_KEY);
+  const storedStamp = localStorage.getItem(DATE_STAMP_KEY);
+  // Only honor a manually chosen date if it was picked TODAY; otherwise auto-update to today
+  if (storedDate && storedStamp === today && /^\d{4}-\d{2}-\d{2}$/.test(storedDate)) {
+    return storedDate;
+  }
+  localStorage.setItem(DATE_STORAGE_KEY, today);
+  localStorage.setItem(DATE_STAMP_KEY, today);
+  return today;
+}
 
 const AcademicContext = createContext<AcademicContextType | undefined>(undefined);
 
 export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [timezone, setTimezone] = useState<string>(DEFAULT_TIMEZONE);
   const [academicYears, setAcademicYears] = useState<AcademicYear[]>([]);
   const [academicMonths, setAcademicMonths] = useState<AcademicMonth[]>([]);
 
-  // Persistent Selected Year, Month, Date
   const [selectedYearId, setSelectedYearIdState] = useState<string>(() => {
-    return localStorage.getItem('shc_selected_year_id') || '';
+    return localStorage.getItem(YEAR_STORAGE_KEY) || '';
   });
 
   const [selectedMonthId, setSelectedMonthIdState] = useState<string>(() => {
-    return localStorage.getItem('shc_selected_month_id') || '';
+    const today = getTodayDateString(DEFAULT_TIMEZONE);
+    return localStorage.getItem(MONTH_STAMP_KEY) === today
+      ? localStorage.getItem(MONTH_STORAGE_KEY) || ''
+      : '';
   });
 
-  const [selectedDate, setSelectedDateState] = useState<string>(() => {
-    return localStorage.getItem('shc_selected_date') || new Date().toISOString().split('T')[0];
-  });
+  const [todayDate, setTodayDate] = useState<string>(() => getTodayDateString(DEFAULT_TIMEZONE));
+  const [selectedDate, setSelectedDateState] = useState<string>(() => readInitialDate(DEFAULT_TIMEZONE));
 
-  // Helper to sync month ID from date string YYYY-MM-DD
-  const syncMonthFromDate = (dateStr: string, monthsList: AcademicMonth[]) => {
-    if (!dateStr || monthsList.length === 0) return;
+  const timezoneRef = useRef(timezone);
+  timezoneRef.current = timezone;
+  const lastTodayRef = useRef(todayDate);
+  lastTodayRef.current = todayDate;
+  const academicMonthsRef = useRef(academicMonths);
+  academicMonthsRef.current = academicMonths;
+  const academicYearsRef = useRef(academicYears);
+  academicYearsRef.current = academicYears;
+
+  // Match month ID to a YYYY-MM-DD date string
+  const findMonthForDate = useCallback((dateStr: string, monthsList: AcademicMonth[]) => {
+    if (!dateStr || monthsList.length === 0) return null;
     const parts = dateStr.split('-');
-    if (parts.length < 2) return;
-
+    if (parts.length < 2) return null;
     const y = Number(parts[0]);
     const mIdx = Number(parts[1]) - 1;
-    const targetMonthName = monthNamesArray[mIdx];
-
-    const match = monthsList.find(
-      (m) => m.year === y && m.monthName.toLowerCase() === targetMonthName
+    const targetMonthName = MONTH_NAMES[mIdx];
+    return (
+      monthsList.find(
+        (m) => m.year === y && m.monthName.toLowerCase() === targetMonthName
+      ) || null
     );
+  }, []);
 
-    if (match) {
-      setSelectedMonthIdState(match.id);
-      localStorage.setItem('shc_selected_month_id', match.id);
-    } else if (monthsList.length > 0) {
-      setSelectedMonthIdState(monthsList[0].id);
-      localStorage.setItem('shc_selected_month_id', monthsList[0].id);
+  const syncMonthFromDate = useCallback(
+    (dateStr: string, monthsList: AcademicMonth[], stampDay: string) => {
+      if (!dateStr || monthsList.length === 0) return;
+      const match = findMonthForDate(dateStr, monthsList) || monthsList[0];
+      if (match) {
+        setSelectedMonthIdState(match.id);
+        localStorage.setItem(MONTH_STORAGE_KEY, match.id);
+        localStorage.setItem(MONTH_STAMP_KEY, stampDay);
+      }
+    },
+    [findMonthForDate]
+  );
+
+  const resetToToday = useCallback(() => {
+    const tz = timezoneRef.current;
+    const nowToday = getTodayDateString(tz);
+    setTodayDate(nowToday);
+    lastTodayRef.current = nowToday;
+    setSelectedDateState(nowToday);
+    localStorage.setItem(DATE_STORAGE_KEY, nowToday);
+    localStorage.setItem(DATE_STAMP_KEY, nowToday);
+
+    const months = academicMonthsRef.current;
+    if (months.length > 0) {
+      const match = findMonthForDate(nowToday, months);
+      if (match) {
+        setSelectedMonthIdState(match.id);
+        localStorage.setItem(MONTH_STORAGE_KEY, match.id);
+        localStorage.setItem(MONTH_STAMP_KEY, nowToday);
+        if (match.academicYearId) {
+          setSelectedYearIdState(match.academicYearId);
+          localStorage.setItem(YEAR_STORAGE_KEY, match.academicYearId);
+        }
+      }
     }
-  };
+  }, [findMonthForDate]);
 
   const setSelectedYearId = (id: string) => {
     setSelectedYearIdState(id);
-    localStorage.setItem('shc_selected_year_id', id);
+    localStorage.setItem(YEAR_STORAGE_KEY, id);
 
+    const tz = timezoneRef.current;
+    const nowToday = getTodayDateString(tz);
     const monthsForYear = academicMonths.filter((m) => m.academicYearId === id);
     if (monthsForYear.length > 0) {
-      const now = new Date();
-      const currentMonthName = now.toLocaleString('default', { month: 'long' }).toLowerCase();
+      const { year, monthName } = getCurrentYearMonth(tz);
       const match = monthsForYear.find(
-        (m) => m.year === now.getFullYear() && m.monthName.toLowerCase() === currentMonthName
+        (m) => m.year === year && m.monthName.toLowerCase() === monthName
       );
       const chosen = match || monthsForYear[0];
       setSelectedMonthIdState(chosen.id);
-      localStorage.setItem('shc_selected_month_id', chosen.id);
+      localStorage.setItem(MONTH_STORAGE_KEY, chosen.id);
+      localStorage.setItem(MONTH_STAMP_KEY, nowToday);
     }
   };
 
   const setSelectedMonthId = (id: string) => {
+    const tz = timezoneRef.current;
+    const nowToday = getTodayDateString(tz);
     setSelectedMonthIdState(id);
-    localStorage.setItem('shc_selected_month_id', id);
-
-    const targetMonth = academicMonths.find((m) => m.id === id);
-    if (targetMonth && selectedDate) {
-      const parts = selectedDate.split('-');
-      const dateYear = Number(parts[0]);
-      const dateMonthIdx = Number(parts[1]) - 1;
-      const dateMonthName = monthNamesArray[dateMonthIdx];
-
-      if (dateYear !== targetMonth.year || dateMonthName !== targetMonth.monthName.toLowerCase()) {
-        const targetMonthIdx = monthNamesArray.indexOf(targetMonth.monthName.toLowerCase());
-        const mStr = String(targetMonthIdx + 1).padStart(2, '0');
-        const newDate = `${targetMonth.year}-${mStr}-01`;
-        setSelectedDateState(newDate);
-        localStorage.setItem('shc_selected_date', newDate);
-      }
-    }
+    localStorage.setItem(MONTH_STORAGE_KEY, id);
+    localStorage.setItem(MONTH_STAMP_KEY, nowToday);
+    // Intentionally do NOT overwrite selectedDate to YYYY-MM-01 so Mark Attendance / Daily Attendance
+    // always stay on the real current day unless the user explicitly changes the Date picker.
   };
 
   const setSelectedDate = (date: string) => {
-    setSelectedDateState(date);
-    localStorage.setItem('shc_selected_date', date);
-    syncMonthFromDate(date, academicMonths);
+    const tz = timezoneRef.current;
+    const nowToday = getTodayDateString(tz);
+    const safeDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : nowToday;
+    setSelectedDateState(safeDate);
+    localStorage.setItem(DATE_STORAGE_KEY, safeDate);
+    localStorage.setItem(DATE_STAMP_KEY, nowToday);
+    syncMonthFromDate(safeDate, academicMonths, nowToday);
   };
 
-  const refreshAcademicData = async () => {
+  const refreshAcademicData = useCallback(async () => {
     const hasToken = Boolean(localStorage.getItem('token'));
     try {
+      let activeTz = timezoneRef.current;
+
       if (hasToken) {
-        const [yrRes, mRes] = await Promise.all([
+        const [yrRes, mRes, settingsRes] = await Promise.all([
           api.get('/academic-years').catch(() => ({ data: [] })),
           api.get('/academic-months').catch(() => ({ data: [] })),
+          api.get('/settings').catch(() => ({ data: null })),
         ]);
+
+        if (settingsRes?.data?.timezone) {
+          activeTz = settingsRes.data.timezone;
+          setTimezone(activeTz);
+          timezoneRef.current = activeTz;
+        }
+
+        const nowToday = getTodayDateString(activeTz);
+        setTodayDate(nowToday);
+        lastTodayRef.current = nowToday;
 
         const yrs = Array.isArray(yrRes.data) ? yrRes.data : [];
         const mths = Array.isArray(mRes.data) ? mRes.data : [];
@@ -120,35 +191,102 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setAcademicYears(yrs);
         setAcademicMonths(mths);
 
+        // Always verify selected date hasn't gone stale from a previous day
+        const currentDate = readInitialDate(activeTz);
+        setSelectedDateState(currentDate);
+
         let validYear = yrs.find((y: AcademicYear) => y.id === selectedYearId);
         if (!validYear && yrs.length > 0) {
           validYear = yrs.find((y: AcademicYear) => y.isCurrent) || yrs[0];
           setSelectedYearIdState(validYear.id);
-          localStorage.setItem('shc_selected_year_id', validYear.id);
+          localStorage.setItem(YEAR_STORAGE_KEY, validYear.id);
         }
 
         if (mths.length > 0) {
-          const currentDate = localStorage.getItem('shc_selected_date') || new Date().toISOString().split('T')[0];
-          syncMonthFromDate(currentDate, mths);
+          const storedMonthId = localStorage.getItem(MONTH_STORAGE_KEY);
+          const storedMonthStamp = localStorage.getItem(MONTH_STAMP_KEY);
+          const hasFreshMonth =
+            storedMonthStamp === nowToday &&
+            storedMonthId &&
+            mths.some((m: AcademicMonth) => m.id === storedMonthId);
+
+          if (hasFreshMonth) {
+            setSelectedMonthIdState(storedMonthId!);
+          } else {
+            syncMonthFromDate(currentDate, mths, nowToday);
+          }
         }
       } else {
         // Fallback for public visitors
         const mRes = await api.get('/public/academic-months').catch(() => ({ data: [] }));
         const mths = Array.isArray(mRes.data) ? mRes.data : [];
         setAcademicMonths(mths);
+        const nowToday = getTodayDateString(activeTz);
+        setTodayDate(nowToday);
+        lastTodayRef.current = nowToday;
+        const currentDate = readInitialDate(activeTz);
+        setSelectedDateState(currentDate);
         if (mths.length > 0) {
-          const currentDate = localStorage.getItem('shc_selected_date') || new Date().toISOString().split('T')[0];
-          syncMonthFromDate(currentDate, mths);
+          syncMonthFromDate(currentDate, mths, nowToday);
         }
       }
     } catch (err) {
       console.error('Failed to load academic context data:', err);
     }
-  };
+  }, [selectedYearId, syncMonthFromDate]);
 
   useEffect(() => {
     refreshAcademicData();
   }, []);
+
+  // Automatically roll dates/months forward at midnight or when tab/PWA wakes up on a new day
+  useEffect(() => {
+    const checkDateRollover = () => {
+      const tz = timezoneRef.current;
+      const nowToday = getTodayDateString(tz);
+      if (nowToday !== lastTodayRef.current) {
+        clearApiCache();
+        setTodayDate(nowToday);
+        lastTodayRef.current = nowToday;
+        setSelectedDateState(nowToday);
+        localStorage.setItem(DATE_STORAGE_KEY, nowToday);
+        localStorage.setItem(DATE_STAMP_KEY, nowToday);
+
+        const mths = academicMonthsRef.current;
+        if (mths.length > 0) {
+          const match = findMonthForDate(nowToday, mths);
+          if (match) {
+            setSelectedMonthIdState(match.id);
+            localStorage.setItem(MONTH_STORAGE_KEY, match.id);
+            localStorage.setItem(MONTH_STAMP_KEY, nowToday);
+            if (match.academicYearId) {
+              const yrs = academicYearsRef.current;
+              const matchedYear = yrs.find((y) => y.id === match.academicYearId);
+              if (matchedYear) {
+                setSelectedYearIdState(matchedYear.id);
+                localStorage.setItem(YEAR_STORAGE_KEY, matchedYear.id);
+              }
+            }
+          }
+        }
+      }
+    };
+
+    const interval = window.setInterval(checkDateRollover, 30_000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkDateRollover();
+      }
+    };
+    window.addEventListener('focus', checkDateRollover);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', checkDateRollover);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [findMonthForDate]);
 
   return (
     <AcademicContext.Provider
@@ -158,9 +296,12 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         selectedYearId,
         selectedMonthId,
         selectedDate,
+        todayDate,
+        timezone,
         setSelectedYearId,
         setSelectedMonthId,
         setSelectedDate,
+        resetToToday,
         refreshAcademicData,
       }}
     >

@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { prisma } from '../utils/prisma';
 import { AuthRequest } from '../middleware/auth';
 import { calculateNetWorkingDaysForMonth } from './holidayController';
+import { getCurrentYearMonth } from '../utils/date';
 
 // Helper function to extract month date range (e.g., July 2026 -> 2026-07-01 to 2026-07-31)
 function getMonthDateBounds(monthName: string, year: number) {
@@ -312,9 +313,7 @@ export const getDashboardStats = async (req: AuthRequest, res: Response) => {
         : null;
 
     if (!activeMonth) {
-      const now = new Date();
-      const currentMonthName = now.toLocaleString('default', { month: 'long' }).toLowerCase();
-      const currentYear = now.getFullYear();
+      const { year: currentYear, monthName: currentMonthName } = getCurrentYearMonth(settings?.timezone);
       activeMonth =
         allMonths.find((m) => m.year === currentYear && m.monthName.toLowerCase() === currentMonthName) ||
         allMonths[0] ||
@@ -406,9 +405,7 @@ export const getStudentsAtRisk = async (req: AuthRequest, res: Response) => {
         : null;
 
     if (!month) {
-      const now = new Date();
-      const currentMonthName = now.toLocaleString('default', { month: 'long' }).toLowerCase();
-      const currentYear = now.getFullYear();
+      const { year: currentYear, monthName: currentMonthName } = getCurrentYearMonth(settings?.timezone);
       month =
         allMonths.find((m) => m.year === currentYear && m.monthName.toLowerCase() === currentMonthName) ||
         allMonths[0] ||

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Calendar, UserCheck, Trash2, Plus, AlertCircle, ShieldCheck } from 'lucide-react';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
+import { getTodayDateString } from '../utils/date';
 
 interface TeacherAttendanceModalProps {
   onClose: () => void;
@@ -18,7 +19,7 @@ export const TeacherAttendanceModal: React.FC<TeacherAttendanceModalProps> = ({ 
 
   // Form State
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => getTodayDateString());
   const [selectedClassId, setSelectedClassId] = useState('');
   const [period, setPeriod] = useState<number | ''>('');
   const [status, setStatus] = useState<'ABSENT' | 'LEAVE'>('ABSENT');

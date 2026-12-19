@@ -3,6 +3,7 @@ import { Search, GraduationCap, Calendar, CheckCircle2, AlertTriangle, ArrowLeft
 import api from '../utils/api';
 import { AcademicMonth } from '../types';
 import { getHijriDateString } from '../utils/hijri';
+import { formatDisplayDate } from '../utils/date';
 
 export const PublicStudentPortal: React.FC = () => {
   const [registerNumber, setRegisterNumber] = useState('');
@@ -108,7 +109,7 @@ export const PublicStudentPortal: React.FC = () => {
           {/* Certificate Reference & Date */}
           <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200 pb-3">
             <span>Ref: SHC/NOC/{certificateData.student?.registerNumber || '101'}/{certificateData.year}</span>
-            <span>Date of Issue: {new Date().toLocaleDateString('en-GB')}</span>
+            <span>Date of Issue: {formatDisplayDate(certificateData.issueDate)}</span>
           </div>
 
           {/* Official College Header */}
