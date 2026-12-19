@@ -82,6 +82,32 @@ export const getDatabaseTableData = async (req: AuthRequest, res: Response) => {
           include: { student: true, class: true },
         });
         break;
+      case 'attendance-records': {
+        const recs = await prisma.attendanceRecord.findMany({
+          take: 200,
+          orderBy: { session: { date: 'desc' } },
+          include: {
+            student: true,
+            session: {
+              include: {
+                class: true,
+                classSubject: { include: { subject: true, teacher: true } },
+              },
+            },
+          },
+        });
+        data = recs.map((r) => ({
+          date: r.session?.date || '',
+          period: r.session?.period ?? '',
+          class: r.session?.class?.name || '',
+          subject: r.session?.classSubject?.subject?.name || '',
+          student: r.student?.name || '',
+          regNo: r.student?.registerNumber || '',
+          status: r.status,
+          id: r.id,
+        }));
+        break;
+      }
       case 'classes':
         data = await prisma.class.findMany({ include: { academicYear: true, _count: { select: { students: true } } } });
         break;
@@ -107,59 +133,201 @@ export const getDatabaseTableData = async (req: AuthRequest, res: Response) => {
   }
 };
 
+// Helper to safely escape CSV values
+function escapeCsv(val: any): string {
+  const str = String(val ?? '');
+  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+// Helper to gather the complete database snapshot (never swallows errors silently)
+async function collectFullBackupData() {
+  const [
+    students,
+    classes,
+    subjects,
+    teachers,
+    classSubjects,
+    sessions,
+    attendanceRecords,
+    daily,
+    holidays,
+    years,
+    months,
+    settings,
+    studentRemarks,
+    teacherAttendances,
+    subjectMonthlyConfigs,
+  ] = await Promise.all([
+    prisma.student.findMany({ orderBy: [{ classId: 'asc' }, { rollNumber: 'asc' }] }),
+    prisma.class.findMany({ orderBy: { name: 'asc' } }),
+    prisma.subject.findMany({ orderBy: { name: 'asc' } }),
+    prisma.teacher.findMany({ orderBy: { name: 'asc' } }),
+    prisma.classSubject.findMany(),
+    prisma.attendanceSession.findMany({
+      include: { records: true },
+      orderBy: [{ date: 'desc' }, { period: 'asc' }],
+    }),
+    prisma.attendanceRecord.findMany(),
+    prisma.dailyAttendance.findMany({ orderBy: { date: 'desc' } }),
+    prisma.institutionHoliday.findMany({ orderBy: { startDate: 'asc' } }),
+    prisma.academicYear.findMany({ orderBy: { startDate: 'desc' } }),
+    prisma.academicMonth.findMany({ orderBy: { year: 'desc' } }),
+    prisma.systemSettings.findFirst(),
+    prisma.studentRemark.findMany({ orderBy: { createdAt: 'desc' } }),
+    prisma.teacherAttendance.findMany({ orderBy: { date: 'desc' } }),
+    prisma.subjectMonthlyConfig.findMany(),
+  ]);
+
+  // Build lookup maps for human-readable marked attendance rows
+  const classMap = new Map(classes.map((c) => [c.id, c]));
+  const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+  const teacherMap = new Map(teachers.map((t) => [t.id, t]));
+  const studentMap = new Map(students.map((s) => [s.id, s]));
+  const sessionMap = new Map(sessions.map((s) => [s.id, s]));
+
+  // Enriched flat list of EVERY marked period attendance record (for easy viewing/editing/Excel)
+  const markedPeriodAttendance = attendanceRecords
+    .map((r) => {
+      const sess = sessionMap.get(r.sessionId);
+      const stu = studentMap.get(r.studentId);
+      const cls = sess ? classMap.get(sess.classId) : undefined;
+      const sub = sess ? subjectMap.get(sess.subjectId) : undefined;
+      const tch = sess ? teacherMap.get(sess.teacherId) : undefined;
+      return {
+        recordId: r.id,
+        sessionId: r.sessionId,
+        date: sess?.date || '',
+        period: sess?.period ?? '',
+        className: cls?.name || '',
+        subjectName: sub?.name || '',
+        teacherName: tch?.name || '',
+        registerNumber: stu?.registerNumber || '',
+        rollNumber: stu?.rollNumber ?? '',
+        studentName: stu?.name || '',
+        status: r.status,
+        topicTaught: sess?.topicTaught || '',
+        kitabPage: sess?.kitabPage || '',
+      };
+    })
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || Number(a.period) - Number(b.period));
+
+  // Enriched flat list of EVERY marked daily attendance record
+  const markedDailyAttendance = daily.map((d) => {
+    const cls = classMap.get(d.classId);
+    const stu = studentMap.get(d.studentId);
+    return {
+      recordId: d.id,
+      date: d.date,
+      className: cls?.name || '',
+      registerNumber: stu?.registerNumber || '',
+      rollNumber: stu?.rollNumber ?? '',
+      studentName: stu?.name || '',
+      status: d.status,
+    };
+  });
+
+  // Build CSV contents for Excel-friendly archive inspection
+  const periodCsvHeaders = [
+    'Date', 'Period', 'Class', 'Subject', 'Teacher',
+    'Register No', 'Roll No', 'Student Name', 'Status',
+    'Topic Taught', 'Kitab Page', 'Session ID', 'Record ID',
+  ];
+  const periodCsvLines = [
+    periodCsvHeaders.join(','),
+    ...markedPeriodAttendance.map((row) =>
+      [
+        row.date, row.period, row.className, row.subjectName, row.teacherName,
+        row.registerNumber, row.rollNumber, row.studentName, row.status,
+        row.topicTaught, row.kitabPage, row.sessionId, row.recordId,
+      ]
+        .map(escapeCsv)
+        .join(',')
+    ),
+  ];
+
+  const dailyCsvHeaders = [
+    'Date', 'Class', 'Register No', 'Roll No', 'Student Name', 'Status', 'Record ID',
+  ];
+  const dailyCsvLines = [
+    dailyCsvHeaders.join(','),
+    ...markedDailyAttendance.map((row) =>
+      [
+        row.date, row.className, row.registerNumber, row.rollNumber,
+        row.studentName, row.status, row.recordId,
+      ]
+        .map(escapeCsv)
+        .join(',')
+    ),
+  ];
+
+  return {
+    students,
+    classes,
+    subjects,
+    teachers,
+    classSubjects,
+    sessions,
+    attendanceRecords,
+    daily,
+    holidays,
+    years,
+    months,
+    settings,
+    studentRemarks,
+    teacherAttendances,
+    subjectMonthlyConfigs,
+    markedPeriodAttendance,
+    markedDailyAttendance,
+    markedPeriodCsv: periodCsvLines.join('\n'),
+    markedDailyCsv: dailyCsvLines.join('\n'),
+  };
+}
+
 export const exportFullDatabaseBackup = async (_req: AuthRequest, res: Response) => {
   try {
-    const [
-      students,
-      classes,
-      subjects,
-      teachers,
-      classSubjects,
-      sessions,
-      daily,
-      holidays,
-      years,
-      months,
-      settings,
-      studentRemarks,
-      teacherAttendances,
-      subjectMonthlyConfigs,
-    ] = await Promise.all([
-      prisma.student.findMany().catch(() => []),
-      prisma.class.findMany().catch(() => []),
-      prisma.subject.findMany().catch(() => []),
-      prisma.teacher.findMany().catch(() => []),
-      prisma.classSubject.findMany().catch(() => []),
-      prisma.attendanceSession.findMany({ include: { records: true } }).catch(() => []),
-      prisma.dailyAttendance.findMany().catch(() => []),
-      prisma.institutionHoliday.findMany().catch(() => []),
-      prisma.academicYear.findMany().catch(() => []),
-      prisma.academicMonth.findMany().catch(() => []),
-      prisma.systemSettings.findFirst().catch(() => null),
-      prisma.studentRemark.findMany().catch(() => []),
-      prisma.teacherAttendance.findMany().catch(() => []),
-      prisma.subjectMonthlyConfig.findMany().catch(() => []),
-    ]);
+    const data = await collectFullBackupData();
 
     const backupData = {
       institution: 'Sirajul Huda College of Science and Integrated Studies, Nadapuram',
       exportTimestamp: new Date().toISOString(),
-      version: '2.0',
+      version: '2.1',
+      counts: {
+        students: data.students.length,
+        classes: data.classes.length,
+        subjects: data.subjects.length,
+        teachers: data.teachers.length,
+        classSubjects: data.classSubjects.length,
+        attendanceSessions: data.sessions.length,
+        attendanceRecords: data.attendanceRecords.length,
+        dailyAttendance: data.daily.length,
+        studentRemarks: data.studentRemarks.length,
+        teacherAttendances: data.teacherAttendances.length,
+        holidays: data.holidays.length,
+        subjectMonthlyConfigs: data.subjectMonthlyConfigs.length,
+      },
       database: {
-        settings,
-        academicYears: years,
-        academicMonths: months,
-        classes,
-        subjects,
-        teachers,
-        classSubjects,
-        students,
-        attendanceSessions: sessions,
-        dailyAttendance: daily,
-        holidays,
-        studentRemarks,
-        teacherAttendances,
-        subjectMonthlyConfigs,
+        settings: data.settings,
+        academicYears: data.years,
+        academicMonths: data.months,
+        classes: data.classes,
+        subjects: data.subjects,
+        teachers: data.teachers,
+        classSubjects: data.classSubjects,
+        students: data.students,
+        attendanceSessions: data.sessions,
+        attendanceRecords: data.attendanceRecords,
+        dailyAttendance: data.daily,
+        holidays: data.holidays,
+        studentRemarks: data.studentRemarks,
+        teacherAttendances: data.teacherAttendances,
+        subjectMonthlyConfigs: data.subjectMonthlyConfigs,
+      },
+      markedAttendance: {
+        periodWise: data.markedPeriodAttendance,
+        dailyWise: data.markedDailyAttendance,
       },
     };
 
@@ -171,64 +339,40 @@ export const exportFullDatabaseBackup = async (_req: AuthRequest, res: Response)
     );
     res.send(JSON.stringify(backupData, null, 2));
   } catch (error: any) {
+    console.error('Database backup export error:', error);
     res.status(500).json({ error: error.message || 'Failed to generate database backup' });
   }
 };
 
 export const exportZipDatabaseBackup = async (_req: AuthRequest, res: Response) => {
   try {
-    const [
-      students,
-      classes,
-      subjects,
-      teachers,
-      classSubjects,
-      sessions,
-      daily,
-      holidays,
-      years,
-      months,
-      settings,
-      studentRemarks,
-      teacherAttendances,
-      subjectMonthlyConfigs,
-    ] = await Promise.all([
-      prisma.student.findMany().catch(() => []),
-      prisma.class.findMany().catch(() => []),
-      prisma.subject.findMany().catch(() => []),
-      prisma.teacher.findMany().catch(() => []),
-      prisma.classSubject.findMany().catch(() => []),
-      prisma.attendanceSession.findMany({ include: { records: true } }).catch(() => []),
-      prisma.dailyAttendance.findMany().catch(() => []),
-      prisma.institutionHoliday.findMany().catch(() => []),
-      prisma.academicYear.findMany().catch(() => []),
-      prisma.academicMonth.findMany().catch(() => []),
-      prisma.systemSettings.findFirst().catch(() => null),
-      prisma.studentRemark.findMany().catch(() => []),
-      prisma.teacherAttendance.findMany().catch(() => []),
-      prisma.subjectMonthlyConfig.findMany().catch(() => []),
-    ]);
+    const data = await collectFullBackupData();
 
     const backupData = {
       institution: 'Sirajul Huda College of Science and Integrated Studies, Nadapuram',
       exportTimestamp: new Date().toISOString(),
-      version: '2.0',
+      version: '2.1',
       securityLevel: 'Z+ Multi-Layer Secure Backup (ZIP Archive)',
       database: {
-        settings,
-        academicYears: years,
-        academicMonths: months,
-        classes,
-        subjects,
-        teachers,
-        classSubjects,
-        students,
-        attendanceSessions: sessions,
-        dailyAttendance: daily,
-        holidays,
-        studentRemarks,
-        teacherAttendances,
-        subjectMonthlyConfigs,
+        settings: data.settings,
+        academicYears: data.years,
+        academicMonths: data.months,
+        classes: data.classes,
+        subjects: data.subjects,
+        teachers: data.teachers,
+        classSubjects: data.classSubjects,
+        students: data.students,
+        attendanceSessions: data.sessions,
+        attendanceRecords: data.attendanceRecords,
+        dailyAttendance: data.daily,
+        holidays: data.holidays,
+        studentRemarks: data.studentRemarks,
+        teacherAttendances: data.teacherAttendances,
+        subjectMonthlyConfigs: data.subjectMonthlyConfigs,
+      },
+      markedAttendance: {
+        periodWise: data.markedPeriodAttendance,
+        dailyWise: data.markedDailyAttendance,
       },
     };
 
@@ -244,34 +388,42 @@ export const exportZipDatabaseBackup = async (_req: AuthRequest, res: Response) 
       version: backupData.version,
       securityLevel: backupData.securityLevel,
       counts: {
-        students: students.length,
-        classes: classes.length,
-        subjects: subjects.length,
-        teachers: teachers.length,
-        classSubjects: classSubjects.length,
-        attendanceSessions: sessions.length,
-        dailyAttendance: daily.length,
-        studentRemarks: studentRemarks.length,
-        teacherAttendances: teacherAttendances.length,
-        holidays: holidays.length,
+        students: data.students.length,
+        classes: data.classes.length,
+        subjects: data.subjects.length,
+        teachers: data.teachers.length,
+        classSubjects: data.classSubjects.length,
+        attendanceSessions: data.sessions.length,
+        attendanceRecords: data.attendanceRecords.length,
+        dailyAttendance: data.daily.length,
+        studentRemarks: data.studentRemarks.length,
+        teacherAttendances: data.teacherAttendances.length,
+        holidays: data.holidays.length,
+        subjectMonthlyConfigs: data.subjectMonthlyConfigs.length,
       },
     };
     zip.addFile('metadata.json', Buffer.from(JSON.stringify(metadata, null, 2), 'utf8'));
 
-    // 3. Individual Table Files inside the ZIP
-    zip.addFile('students.json', Buffer.from(JSON.stringify(students, null, 2), 'utf8'));
-    zip.addFile('attendance_sessions.json', Buffer.from(JSON.stringify(sessions, null, 2), 'utf8'));
-    zip.addFile('daily_attendance.json', Buffer.from(JSON.stringify(daily, null, 2), 'utf8'));
-    zip.addFile('teachers.json', Buffer.from(JSON.stringify(teachers, null, 2), 'utf8'));
-    zip.addFile('classes.json', Buffer.from(JSON.stringify(classes, null, 2), 'utf8'));
-    zip.addFile('subjects.json', Buffer.from(JSON.stringify(subjects, null, 2), 'utf8'));
-    zip.addFile('class_subjects.json', Buffer.from(JSON.stringify(classSubjects, null, 2), 'utf8'));
-    zip.addFile('student_remarks.json', Buffer.from(JSON.stringify(studentRemarks, null, 2), 'utf8'));
-    zip.addFile('teacher_attendances.json', Buffer.from(JSON.stringify(teacherAttendances, null, 2), 'utf8'));
-    zip.addFile('academic_years.json', Buffer.from(JSON.stringify(years, null, 2), 'utf8'));
-    zip.addFile('academic_months.json', Buffer.from(JSON.stringify(months, null, 2), 'utf8'));
-    zip.addFile('holidays.json', Buffer.from(JSON.stringify(holidays, null, 2), 'utf8'));
-    zip.addFile('subject_monthly_configs.json', Buffer.from(JSON.stringify(subjectMonthlyConfigs, null, 2), 'utf8'));
+    // 3. Individual Table Files inside the ZIP (including standalone attendance_records.json & settings.json)
+    zip.addFile('settings.json', Buffer.from(JSON.stringify(data.settings, null, 2), 'utf8'));
+    zip.addFile('students.json', Buffer.from(JSON.stringify(data.students, null, 2), 'utf8'));
+    zip.addFile('attendance_sessions.json', Buffer.from(JSON.stringify(data.sessions, null, 2), 'utf8'));
+    zip.addFile('attendance_records.json', Buffer.from(JSON.stringify(data.attendanceRecords, null, 2), 'utf8'));
+    zip.addFile('daily_attendance.json', Buffer.from(JSON.stringify(data.daily, null, 2), 'utf8'));
+    zip.addFile('teachers.json', Buffer.from(JSON.stringify(data.teachers, null, 2), 'utf8'));
+    zip.addFile('classes.json', Buffer.from(JSON.stringify(data.classes, null, 2), 'utf8'));
+    zip.addFile('subjects.json', Buffer.from(JSON.stringify(data.subjects, null, 2), 'utf8'));
+    zip.addFile('class_subjects.json', Buffer.from(JSON.stringify(data.classSubjects, null, 2), 'utf8'));
+    zip.addFile('student_remarks.json', Buffer.from(JSON.stringify(data.studentRemarks, null, 2), 'utf8'));
+    zip.addFile('teacher_attendances.json', Buffer.from(JSON.stringify(data.teacherAttendances, null, 2), 'utf8'));
+    zip.addFile('academic_years.json', Buffer.from(JSON.stringify(data.years, null, 2), 'utf8'));
+    zip.addFile('academic_months.json', Buffer.from(JSON.stringify(data.months, null, 2), 'utf8'));
+    zip.addFile('holidays.json', Buffer.from(JSON.stringify(data.holidays, null, 2), 'utf8'));
+    zip.addFile('subject_monthly_configs.json', Buffer.from(JSON.stringify(data.subjectMonthlyConfigs, null, 2), 'utf8'));
+
+    // 4. Human-readable CSV files of ALL marked attendance (open directly in Excel)
+    zip.addFile('marked_period_attendance.csv', Buffer.from(data.markedPeriodCsv, 'utf8'));
+    zip.addFile('marked_daily_attendance.csv', Buffer.from(data.markedDailyCsv, 'utf8'));
 
     const zipBuffer = zip.toBuffer();
 
@@ -317,7 +469,9 @@ export const restoreFullDatabaseBackup = async (req: AuthRequest, res: Response)
                 try {
                   const json = JSON.parse(content);
                   if (entry.entryName === 'students.json') db.students = json;
+                  else if (entry.entryName === 'settings.json') db.settings = json;
                   else if (entry.entryName === 'attendance_sessions.json') db.attendanceSessions = json;
+                  else if (entry.entryName === 'attendance_records.json') db.attendanceRecords = json;
                   else if (entry.entryName === 'daily_attendance.json') db.dailyAttendance = json;
                   else if (entry.entryName === 'teachers.json') db.teachers = json;
                   else if (entry.entryName === 'classes.json') db.classes = json;
@@ -352,7 +506,16 @@ export const restoreFullDatabaseBackup = async (req: AuthRequest, res: Response)
     }
 
     const db = backupObj?.database || backupObj;
-    if (!db || (!db.students && !db.classes && !db.attendanceSessions && !db.subjects && !db.academicYears)) {
+    if (
+      !db ||
+      (!db.students &&
+        !db.classes &&
+        !db.attendanceSessions &&
+        !db.attendanceRecords &&
+        !db.dailyAttendance &&
+        !db.subjects &&
+        !db.academicYears)
+    ) {
       return res.status(400).json({
         error: 'Invalid database backup format. Expected a Sirajul Huda backup JSON or ZIP file.',
       });
@@ -830,13 +993,21 @@ export const restoreFullDatabaseBackup = async (req: AuthRequest, res: Response)
           }
 
           let existing = await prisma.attendanceSession.findUnique({ where: { id: s.id } });
+          if (!existing) {
+            existing = await prisma.attendanceSession.findFirst({
+              where: {
+                classSubjectId: resolvedCSId,
+                date: s.date,
+              },
+            });
+          }
           if (existing) {
             sessionIdMap[s.id] = existing.id;
             await prisma.attendanceSession.update({
               where: { id: existing.id },
               data: {
-                topicTaught: s.topicTaught || existing.topicTaught,
-                kitabPage: s.kitabPage || existing.kitabPage,
+                topicTaught: s.topicTaught !== undefined ? s.topicTaught : existing.topicTaught,
+                kitabPage: s.kitabPage !== undefined ? s.kitabPage : existing.kitabPage,
                 period: Number(s.period || existing.period),
                 status: s.status || existing.status,
               },
@@ -903,6 +1074,50 @@ export const restoreFullDatabaseBackup = async (req: AuthRequest, res: Response)
           }
         } catch (e: any) {
           console.warn('Session restore warning:', e.message);
+        }
+      }
+    }
+
+    // 8b. Standalone Attendance Records (ensures marked attendance is always restored even from flat attendance_records.json)
+    if (Array.isArray(db.attendanceRecords)) {
+      for (const r of db.attendanceRecords) {
+        try {
+          const targetSessionId = sessionIdMap[r.sessionId] || r.sessionId;
+          const resolvedStudentId = studentIdMap[r.studentId] || r.studentId;
+          const [sess, stud] = await Promise.all([
+            prisma.attendanceSession.findUnique({ where: { id: targetSessionId } }),
+            prisma.student.findUnique({ where: { id: resolvedStudentId } }),
+          ]);
+          if (!sess || !stud) continue;
+
+          let existingRec = await prisma.attendanceRecord.findUnique({ where: { id: r.id } });
+          if (!existingRec) {
+            existingRec = await prisma.attendanceRecord.findFirst({
+              where: {
+                sessionId: targetSessionId,
+                studentId: resolvedStudentId,
+              },
+            });
+          }
+
+          if (existingRec) {
+            await prisma.attendanceRecord.update({
+              where: { id: existingRec.id },
+              data: { status: r.status },
+            });
+          } else {
+            await prisma.attendanceRecord.create({
+              data: {
+                id: r.id,
+                sessionId: targetSessionId,
+                studentId: resolvedStudentId,
+                status: r.status,
+              },
+            });
+            restoredCount.records++;
+          }
+        } catch (re: any) {
+          console.warn('Standalone attendance record restore warning:', re.message);
         }
       }
     }

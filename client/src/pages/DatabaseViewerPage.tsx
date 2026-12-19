@@ -107,59 +107,74 @@ export const DatabaseViewerPage: React.FC = () => {
   const handleDownloadZipBackup = async () => {
     setDownloadingZip(true);
     try {
-      console.log('Fetching database backup for ZIP generation...');
-      const res = await api.get('/database/backup');
-      const backupData = res.data;
-      const db = backupData?.database || backupData || {};
-
-      console.log('Building ZIP archive with JSZip...');
-      const zip = new JSZip();
-
-      // 1. Unified Full Backup JSON
-      zip.file('full_database_backup.json', JSON.stringify(backupData, null, 2));
-
-      // 2. Metadata JSON
-      const metadata = {
-        institution: backupData.institution || 'Sirajul Huda College of Science and Integrated Studies, Nadapuram',
-        exportTimestamp: backupData.exportTimestamp || new Date().toISOString(),
-        version: backupData.version || '2.0',
-        securityLevel: 'Z+ Multi-Layer Secure Backup (ZIP Archive)',
-        counts: {
-          students: db.students?.length || 0,
-          classes: db.classes?.length || 0,
-          subjects: db.subjects?.length || 0,
-          teachers: db.teachers?.length || 0,
-          classSubjects: db.classSubjects?.length || 0,
-          attendanceSessions: db.attendanceSessions?.length || 0,
-          dailyAttendance: db.dailyAttendance?.length || 0,
-          studentRemarks: db.studentRemarks?.length || 0,
-          teacherAttendances: db.teacherAttendances?.length || 0,
-          holidays: db.holidays?.length || 0,
-        },
-      };
-      zip.file('metadata.json', JSON.stringify(metadata, null, 2));
-
-      // 3. Individual Table Files inside ZIP for maximum safety
-      if (Array.isArray(db.students)) zip.file('students.json', JSON.stringify(db.students, null, 2));
-      if (Array.isArray(db.attendanceSessions)) zip.file('attendance_sessions.json', JSON.stringify(db.attendanceSessions, null, 2));
-      if (Array.isArray(db.dailyAttendance)) zip.file('daily_attendance.json', JSON.stringify(db.dailyAttendance, null, 2));
-      if (Array.isArray(db.teachers)) zip.file('teachers.json', JSON.stringify(db.teachers, null, 2));
-      if (Array.isArray(db.classes)) zip.file('classes.json', JSON.stringify(db.classes, null, 2));
-      if (Array.isArray(db.subjects)) zip.file('subjects.json', JSON.stringify(db.subjects, null, 2));
-      if (Array.isArray(db.classSubjects)) zip.file('class_subjects.json', JSON.stringify(db.classSubjects, null, 2));
-      if (Array.isArray(db.studentRemarks)) zip.file('student_remarks.json', JSON.stringify(db.studentRemarks, null, 2));
-      if (Array.isArray(db.teacherAttendances)) zip.file('teacher_attendances.json', JSON.stringify(db.teacherAttendances, null, 2));
-      if (Array.isArray(db.academicYears)) zip.file('academic_years.json', JSON.stringify(db.academicYears, null, 2));
-      if (Array.isArray(db.academicMonths)) zip.file('academic_months.json', JSON.stringify(db.academicMonths, null, 2));
-      if (Array.isArray(db.holidays)) zip.file('holidays.json', JSON.stringify(db.holidays, null, 2));
-
-      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const res = await api.get('/database/backup-zip', { responseType: 'blob' });
+      const zipBlob = new Blob([res.data], { type: 'application/zip' });
       const dateStr = new Date().toISOString().split('T')[0];
       downloadBlobAsFile(zipBlob, `Sirajul_Huda_ZPlus_Database_Backup_${dateStr}.zip`);
     } catch (err: any) {
       console.error('Failed to download ZIP backup:', err);
-      const errMsg = err.response?.data?.error || err.message || 'Failed to download ZIP database backup.';
-      alert(`ZIP Download Error: ${errMsg}`);
+      // Fallback: build ZIP client-side from /database/backup if server zip endpoint fails
+      try {
+        const res = await api.get('/database/backup');
+        const backupData = res.data;
+        const db = backupData?.database || backupData || {};
+        const marked = backupData?.markedAttendance || {};
+        const zip = new JSZip();
+
+        zip.file('full_database_backup.json', JSON.stringify(backupData, null, 2));
+        zip.file(
+          'metadata.json',
+          JSON.stringify(
+            {
+              institution: backupData.institution || 'Sirajul Huda College of Science and Integrated Studies, Nadapuram',
+              exportTimestamp: backupData.exportTimestamp || new Date().toISOString(),
+              version: backupData.version || '2.1',
+              securityLevel: 'Z+ Multi-Layer Secure Backup (ZIP Archive)',
+              counts: backupData.counts || {
+                students: db.students?.length || 0,
+                classes: db.classes?.length || 0,
+                subjects: db.subjects?.length || 0,
+                teachers: db.teachers?.length || 0,
+                classSubjects: db.classSubjects?.length || 0,
+                attendanceSessions: db.attendanceSessions?.length || 0,
+                attendanceRecords: db.attendanceRecords?.length || 0,
+                dailyAttendance: db.dailyAttendance?.length || 0,
+                studentRemarks: db.studentRemarks?.length || 0,
+                teacherAttendances: db.teacherAttendances?.length || 0,
+                holidays: db.holidays?.length || 0,
+                subjectMonthlyConfigs: db.subjectMonthlyConfigs?.length || 0,
+              },
+            },
+            null,
+            2
+          )
+        );
+
+        if (db.settings) zip.file('settings.json', JSON.stringify(db.settings, null, 2));
+        if (Array.isArray(db.students)) zip.file('students.json', JSON.stringify(db.students, null, 2));
+        if (Array.isArray(db.attendanceSessions)) zip.file('attendance_sessions.json', JSON.stringify(db.attendanceSessions, null, 2));
+        if (Array.isArray(db.attendanceRecords)) zip.file('attendance_records.json', JSON.stringify(db.attendanceRecords, null, 2));
+        if (Array.isArray(db.dailyAttendance)) zip.file('daily_attendance.json', JSON.stringify(db.dailyAttendance, null, 2));
+        if (Array.isArray(db.teachers)) zip.file('teachers.json', JSON.stringify(db.teachers, null, 2));
+        if (Array.isArray(db.classes)) zip.file('classes.json', JSON.stringify(db.classes, null, 2));
+        if (Array.isArray(db.subjects)) zip.file('subjects.json', JSON.stringify(db.subjects, null, 2));
+        if (Array.isArray(db.classSubjects)) zip.file('class_subjects.json', JSON.stringify(db.classSubjects, null, 2));
+        if (Array.isArray(db.studentRemarks)) zip.file('student_remarks.json', JSON.stringify(db.studentRemarks, null, 2));
+        if (Array.isArray(db.teacherAttendances)) zip.file('teacher_attendances.json', JSON.stringify(db.teacherAttendances, null, 2));
+        if (Array.isArray(db.academicYears)) zip.file('academic_years.json', JSON.stringify(db.academicYears, null, 2));
+        if (Array.isArray(db.academicMonths)) zip.file('academic_months.json', JSON.stringify(db.academicMonths, null, 2));
+        if (Array.isArray(db.holidays)) zip.file('holidays.json', JSON.stringify(db.holidays, null, 2));
+        if (Array.isArray(db.subjectMonthlyConfigs)) zip.file('subject_monthly_configs.json', JSON.stringify(db.subjectMonthlyConfigs, null, 2));
+        if (Array.isArray(marked.periodWise)) zip.file('marked_period_attendance.json', JSON.stringify(marked.periodWise, null, 2));
+        if (Array.isArray(marked.dailyWise)) zip.file('marked_daily_attendance.json', JSON.stringify(marked.dailyWise, null, 2));
+
+        const zipBlob = await zip.generateAsync({ type: 'blob' });
+        const dateStr = new Date().toISOString().split('T')[0];
+        downloadBlobAsFile(zipBlob, `Sirajul_Huda_ZPlus_Database_Backup_${dateStr}.zip`);
+      } catch (fallbackErr: any) {
+        const errMsg = fallbackErr.response?.data?.error || fallbackErr.message || 'Failed to download ZIP database backup.';
+        alert(`ZIP Download Error: ${errMsg}`);
+      }
     } finally {
       setDownloadingZip(false);
     }
@@ -183,7 +198,7 @@ export const DatabaseViewerPage: React.FC = () => {
       const res = await api.post('/database/restore', formData);
       const counts = res.data.restoredCount;
       const countSummary = counts
-        ? `\n\nRestored: ${counts.students || 0} students, ${counts.classes || 0} classes, ${counts.subjects || 0} subjects, ${counts.teachers || 0} teachers, ${counts.sessions || 0} attendance sessions, ${counts.daily || 0} daily records.`
+        ? `\n\nRestored: ${counts.students || 0} students, ${counts.classes || 0} classes, ${counts.subjects || 0} subjects, ${counts.teachers || 0} teachers, ${counts.sessions || 0} attendance sessions, ${counts.records || 0} marked period records, ${counts.daily || 0} daily records, ${counts.teacherAttendances || 0} teacher leave logs, ${counts.holidays || 0} holidays.`
         : '';
       alert((res.data.message || 'Database backup restored successfully!') + countSummary);
       fetchOverview();
@@ -205,6 +220,7 @@ export const DatabaseViewerPage: React.FC = () => {
   const tableList = [
     { key: 'students', label: 'Students Roster', count: overview?.counts?.students || 0 },
     { key: 'sessions', label: 'Attendance Sessions', count: overview?.counts?.attendanceSessions || 0 },
+    { key: 'attendance-records', label: 'Marked Attendance', count: overview?.counts?.attendanceRecords || 0 },
     { key: 'daily-attendance', label: 'Daily Attendance', count: overview?.counts?.dailyAttendance || 0 },
     { key: 'classes', label: 'College Classes', count: overview?.counts?.classes || 0 },
     { key: 'subjects', label: 'Academic Subjects', count: overview?.counts?.subjects || 0 },
@@ -293,7 +309,7 @@ export const DatabaseViewerPage: React.FC = () => {
                 <span className="bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border border-emerald-500/40">Z+ Safe</span>
               </h4>
               <p className="text-xs text-emerald-200/80 mt-0.5">
-                Download as a multi-file <strong>ZIP Archive</strong> (includes separate JSON files for students, sessions, remarks, teachers, etc.) or as a single <strong>JSON backup</strong>. Restore either format anytime with 0 data loss.
+                Every backup includes <strong>all marked period attendance</strong>, <strong>daily attendance</strong>, students, sessions, settings, remarks, and teacher logs. The <strong>ZIP Archive</strong> also includes Excel-ready CSV sheets (<code>marked_period_attendance.csv</code> &amp; <code>marked_daily_attendance.csv</code>) plus standalone <code>attendance_records.json</code>.
               </p>
             </div>
           </div>
