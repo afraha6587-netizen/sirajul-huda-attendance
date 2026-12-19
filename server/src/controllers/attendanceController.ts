@@ -198,37 +198,42 @@ export const saveAttendanceSession = async (req: Request, res: Response) => {
       })),
     });
 
-    // Smart Daily Attendance sync: never overwrite an official LEAVE with ABSENT, and aggregate across all sessions on that date
-    const allDayRecords = await prisma.attendanceRecord.findMany({
-      where: {
-        session: {
+    // Smart Daily Attendance sync (batched — 2 read queries + parallel writes instead of 80+ sequential roundtrips)
+    const studentIds = cleanRecords.map((r) => r.studentId);
+    const [allDayRecords, existingDailyRows] = await Promise.all([
+      prisma.attendanceRecord.findMany({
+        where: {
+          session: { classId: cs.classId, date: dateStr },
+          studentId: { in: studentIds },
+        },
+        select: { studentId: true, status: true },
+      }),
+      prisma.dailyAttendance.findMany({
+        where: {
           classId: cs.classId,
           date: dateStr,
+          studentId: { in: studentIds },
         },
-        studentId: { in: cleanRecords.map((r) => r.studentId) },
-      },
-      select: { studentId: true, status: true },
-    });
+        select: { id: true, studentId: true, status: true },
+      }),
+    ]);
 
     const dayStatusesByStudent = new Map<string, Set<string>>();
     for (const rec of allDayRecords) {
-      if (!dayStatusesByStudent.has(rec.studentId)) {
-        dayStatusesByStudent.set(rec.studentId, new Set());
+      let set = dayStatusesByStudent.get(rec.studentId);
+      if (!set) {
+        set = new Set();
+        dayStatusesByStudent.set(rec.studentId, set);
       }
-      dayStatusesByStudent.get(rec.studentId)!.add(rec.status);
+      set.add(rec.status);
     }
 
-    for (const r of cleanRecords) {
-      const existingDaily = await prisma.dailyAttendance.findUnique({
-        where: {
-          classId_studentId_date: {
-            classId: cs.classId,
-            studentId: r.studentId,
-            date: dateStr,
-          },
-        },
-      });
+    const existingDailyByStudent = new Map(existingDailyRows.map((d) => [d.studentId, d]));
+    const toCreateDaily: { classId: string; studentId: string; date: string; status: string; createdById: string }[] = [];
+    const dailyUpdates: Promise<any>[] = [];
 
+    for (const r of cleanRecords) {
+      const existingDaily = existingDailyByStudent.get(r.studentId);
       const statusSet = dayStatusesByStudent.get(r.studentId) || new Set([r.status]);
       let resolvedDailyStatus: string;
       if (statusSet.has('PRESENT')) {
@@ -239,26 +244,28 @@ export const saveAttendanceSession = async (req: Request, res: Response) => {
         resolvedDailyStatus = 'ABSENT';
       }
 
-      await prisma.dailyAttendance.upsert({
-        where: {
-          classId_studentId_date: {
-            classId: cs.classId,
-            studentId: r.studentId,
-            date: dateStr,
-          },
-        },
-        update: {
-          status: resolvedDailyStatus,
-        },
-        create: {
+      if (!existingDaily) {
+        toCreateDaily.push({
           classId: cs.classId,
           studentId: r.studentId,
           date: dateStr,
           status: resolvedDailyStatus,
           createdById: userId,
-        },
-      });
+        });
+      } else if (existingDaily.status !== resolvedDailyStatus) {
+        dailyUpdates.push(
+          prisma.dailyAttendance.update({
+            where: { id: existingDaily.id },
+            data: { status: resolvedDailyStatus },
+          })
+        );
+      }
     }
+
+    await Promise.all([
+      toCreateDaily.length > 0 ? prisma.dailyAttendance.createMany({ data: toCreateDaily }) : Promise.resolve(),
+      ...dailyUpdates,
+    ]);
 
     // Generate WhatsApp Notification Links for Absent Students
     const absentRecords = cleanRecords.filter((r) => r.status === 'ABSENT' || r.status === 'LEAVE');
@@ -343,27 +350,33 @@ export const saveDailyAttendance = async (req: Request, res: Response) => {
       });
     }
 
+    // Batched daily attendance save (1 read + 1 createMany + only changed updates)
+    const studentIds = records.map((r: any) => String(r.studentId));
+    const existingRows = await prisma.dailyAttendance.findMany({
+      where: { classId, date: dateStr, studentId: { in: studentIds } },
+      select: { id: true, studentId: true, status: true },
+    });
+    const existingByStudent = new Map(existingRows.map((d) => [d.studentId, d]));
+
+    const toCreate: { classId: string; studentId: string; date: string; status: string; createdById: string }[] = [];
+    const updates: Promise<any>[] = [];
+
     for (const r of records) {
-      await prisma.dailyAttendance.upsert({
-        where: {
-          classId_studentId_date: {
-            classId,
-            studentId: r.studentId,
-            date: dateStr,
-          },
-        },
-        update: {
-          status: r.status,
-        },
-        create: {
-          classId,
-          studentId: r.studentId,
-          date: dateStr,
-          status: r.status,
-          createdById: userId,
-        },
-      });
+      const sid = String(r.studentId);
+      const existing = existingByStudent.get(sid);
+      if (!existing) {
+        toCreate.push({ classId, studentId: sid, date: dateStr, status: r.status, createdById: userId });
+      } else if (existing.status !== r.status) {
+        updates.push(
+          prisma.dailyAttendance.update({ where: { id: existing.id }, data: { status: r.status } })
+        );
+      }
     }
+
+    await Promise.all([
+      toCreate.length > 0 ? prisma.dailyAttendance.createMany({ data: toCreate }) : Promise.resolve(),
+      ...updates,
+    ]);
 
     res.json({ message: 'Daily attendance saved successfully' });
   } catch (error: any) {

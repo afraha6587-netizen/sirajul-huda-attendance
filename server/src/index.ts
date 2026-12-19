@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import zlib from 'zlib';
 import apiRouter from './routes/api';
 import { ensureAdminSeeded } from './seed';
 
@@ -43,6 +44,31 @@ app.use(
 
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
+// Lightweight built-in gzip compression for JSON API responses > 1 KB (faster mobile transfers)
+app.use((req, res, next) => {
+  const acceptEncoding = req.headers['accept-encoding'] || '';
+  if (!String(acceptEncoding).includes('gzip')) return next();
+
+  const origJson = res.json.bind(res);
+  res.json = (body: any) => {
+    const jsonStr = JSON.stringify(body);
+    if (jsonStr.length < 1024) {
+      return origJson(body);
+    }
+    zlib.gzip(Buffer.from(jsonStr, 'utf8'), (err, compressed) => {
+      if (err) return origJson(body);
+      if (!res.headersSent) {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.send(compressed);
+      }
+    });
+    return res;
+  };
+  next();
+});
 
 // Root Welcome Route (Fixes 'Cannot GET /' in browser)
 app.get('/', (_req, res) => {

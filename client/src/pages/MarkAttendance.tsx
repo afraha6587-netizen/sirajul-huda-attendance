@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   CheckSquare, Save, Search, Sparkles, CheckCircle2, XCircle, Clock,
   BookOpen, MessageSquare, Phone, Link2, AlertCircle, Edit3, Lock, Unlock, RotateCcw
@@ -9,6 +9,119 @@ import { ClassSubject, Student, AttendanceSession } from '../types';
 import { Navbar } from '../components/Navbar';
 import { useAcademic } from '../context/AcademicContext';
 import { getHijriDateString } from '../utils/hijri';
+
+interface PeriodRowProps {
+  student: Student;
+  status: 'PRESENT' | 'ABSENT' | 'LEAVE';
+  isLockedByLeave: boolean;
+  isLockedByExisting: boolean;
+  leaveReason?: string;
+  subjectName: string;
+  period: number;
+  selectedDate: string;
+  onStatusChange: (studentId: string, status: 'PRESENT' | 'ABSENT' | 'LEAVE') => void;
+}
+
+const PeriodAttendanceRow = React.memo<PeriodRowProps>(
+  ({ student: st, status: stStatus, isLockedByLeave, isLockedByExisting, leaveReason, subjectName, period, selectedDate, onStatusChange }) => {
+    let waUrl: string | null = null;
+    if (stStatus !== 'PRESENT') {
+      const rawPhone = st.parentPhone || st.phone || '';
+      if (rawPhone) {
+        const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
+        const formattedPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+        const text = `Sirajul Huda College Alert: Your ward ${st.name} (Reg No: ${st.registerNumber}) was marked ${stStatus} for period ${period} (${subjectName}) on ${selectedDate}.`;
+        waUrl = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
+      }
+    }
+
+    const disabled = isLockedByLeave || isLockedByExisting;
+    const stateCls = isLockedByLeave ? 'opacity-40 cursor-not-allowed' : isLockedByExisting ? 'opacity-90 cursor-pointer' : '';
+    const baseTitle = isLockedByLeave
+      ? `Attendance closed: ${leaveReason}`
+      : isLockedByExisting
+      ? 'Attendance is locked. Click to enter edit mode'
+      : '';
+
+    return (
+      <tr
+        className={`hover:bg-slate-50/80 transition-colors ${
+          stStatus === 'ABSENT' ? 'bg-rose-50/30' : stStatus === 'LEAVE' ? 'bg-amber-50/40' : ''
+        }`}
+      >
+        <td className="px-6 py-4 font-bold text-slate-900">#{st.rollNumber}</td>
+        <td className="px-6 py-4 font-bold text-brand-700">{st.registerNumber}</td>
+        <td className="px-6 py-4 font-bold text-slate-900">{st.name}</td>
+        <td className="px-6 py-4 text-xs font-semibold text-slate-500">{st.parentPhone || st.phone || 'N/A'}</td>
+        <td className="px-6 py-4">
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onStatusChange(st.id, 'PRESENT')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors duration-100 ${
+                stStatus === 'PRESENT'
+                  ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-400/50'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              } ${stateCls}`}
+              title={baseTitle}
+            >
+              Present
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onStatusChange(st.id, 'ABSENT')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors duration-100 ${
+                stStatus === 'ABSENT'
+                  ? 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-400/50'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              } ${stateCls}`}
+              title={baseTitle}
+            >
+              Absent
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onStatusChange(st.id, 'LEAVE')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors duration-100 ${
+                stStatus === 'LEAVE'
+                  ? 'bg-amber-500 text-white shadow-sm ring-2 ring-amber-400/50'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              } ${stateCls}`}
+              title={baseTitle || "Official / Excused Leave — deducted from this student's total classes & monthly working days"}
+            >
+              Leave
+            </button>
+          </div>
+        </td>
+        <td className="px-6 py-4 text-center">
+          {stStatus !== 'PRESENT' ? (
+            waUrl ? (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold shadow-sm transition-colors"
+                title="Send WhatsApp alert to parent"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>WhatsApp Parent</span>
+              </a>
+            ) : (
+              <span className="text-[10px] text-slate-400 italic">No Phone</span>
+            )
+          ) : (
+            <span className="text-[10px] text-slate-300">—</span>
+          )}
+        </td>
+      </tr>
+    );
+  }
+);
 
 export const MarkAttendance: React.FC = () => {
   const { selectedDate, setSelectedDate } = useAcademic();
@@ -143,20 +256,23 @@ export const MarkAttendance: React.FC = () => {
       .finally(() => setLoading(false));
   }, [selectedClassSubjectId, selectedDate]);
 
-  const handleStatusChange = (studentId: string, status: 'PRESENT' | 'ABSENT' | 'LEAVE') => {
-    if (declaredLeave?.isLeave) {
-      alert(`Attendance cannot be marked: This day (${selectedDate}) is declared as leave for Class ${selectedCS?.class.name} because of: "${declaredLeave.reason}".`);
-      return;
-    }
-    if (isAlreadyMarked && !isEditing) {
-      if (window.confirm('Attendance is already marked for this subject today. Would you like to enter Edit Mode to modify records?')) {
-        setIsEditing(true);
-        setAttendance((prev) => ({ ...prev, [studentId]: status }));
+  const handleStatusChange = useCallback(
+    (studentId: string, status: 'PRESENT' | 'ABSENT' | 'LEAVE') => {
+      if (declaredLeave?.isLeave) {
+        alert(`Attendance cannot be marked: This day (${selectedDate}) is declared as leave for Class ${selectedCS?.class.name} because of: "${declaredLeave.reason}".`);
+        return;
       }
-      return;
-    }
-    setAttendance((prev) => ({ ...prev, [studentId]: status }));
-  };
+      if (isAlreadyMarked && !isEditing) {
+        if (window.confirm('Attendance is already marked for this subject today. Would you like to enter Edit Mode to modify records?')) {
+          setIsEditing(true);
+          setAttendance((prev) => ({ ...prev, [studentId]: status }));
+        }
+        return;
+      }
+      setAttendance((prev) => (prev[studentId] === status ? prev : { ...prev, [studentId]: status }));
+    },
+    [declaredLeave, selectedDate, selectedCS?.class.name, isAlreadyMarked, isEditing]
+  );
 
   const handleMarkAll = (status: 'PRESENT' | 'ABSENT' | 'LEAVE') => {
     if (declaredLeave?.isLeave) {
@@ -608,95 +724,20 @@ export const MarkAttendance: React.FC = () => {
                     </td>
                   </tr>
                 ) : students.length > 0 ? (
-                  students.map((st) => {
-                    const stStatus = attendance[st.id] || 'PRESENT';
-                    const waUrl = generateWhatsAppUrl(st, stStatus);
-
-                    return (
-                      <tr
-                        key={st.id}
-                        className={`hover:bg-slate-50/80 transition-colors ${
-                          stStatus === 'ABSENT'
-                            ? 'bg-rose-50/30'
-                            : stStatus === 'LEAVE'
-                            ? 'bg-amber-50/40'
-                            : ''
-                        }`}
-                      >
-                        <td className="px-6 py-4 font-bold text-slate-900">#{st.rollNumber}</td>
-                        <td className="px-6 py-4 font-bold text-brand-700">{st.registerNumber}</td>
-                        <td className="px-6 py-4 font-bold text-slate-900">{st.name}</td>
-                        <td className="px-6 py-4 text-xs font-semibold text-slate-500">
-                          {st.parentPhone || st.phone || 'N/A'}
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center justify-center gap-2">
-                            <button
-                              type="button"
-                              disabled={Boolean(declaredLeave?.isLeave) || (isAlreadyMarked && !isEditing)}
-                              onClick={() => handleStatusChange(st.id, 'PRESENT')}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                                stStatus === 'PRESENT'
-                                  ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-400/50'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : isAlreadyMarked && !isEditing ? 'opacity-90 cursor-pointer' : ''}`}
-                              title={declaredLeave?.isLeave ? `Attendance closed: ${declaredLeave.reason}` : isAlreadyMarked && !isEditing ? 'Attendance is locked. Click to enter edit mode' : ''}
-                            >
-                              Present
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={Boolean(declaredLeave?.isLeave) || (isAlreadyMarked && !isEditing)}
-                              onClick={() => handleStatusChange(st.id, 'ABSENT')}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                                stStatus === 'ABSENT'
-                                  ? 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-400/50'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : isAlreadyMarked && !isEditing ? 'opacity-90 cursor-pointer' : ''}`}
-                              title={declaredLeave?.isLeave ? `Attendance closed: ${declaredLeave.reason}` : isAlreadyMarked && !isEditing ? 'Attendance is locked. Click to enter edit mode' : ''}
-                            >
-                              Absent
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={Boolean(declaredLeave?.isLeave) || (isAlreadyMarked && !isEditing)}
-                              onClick={() => handleStatusChange(st.id, 'LEAVE')}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                                stStatus === 'LEAVE'
-                                  ? 'bg-amber-500 text-white shadow-sm ring-2 ring-amber-400/50'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : isAlreadyMarked && !isEditing ? 'opacity-90 cursor-pointer' : ''}`}
-                              title={declaredLeave?.isLeave ? `Attendance closed: ${declaredLeave.reason}` : isAlreadyMarked && !isEditing ? 'Attendance is locked. Click to enter edit mode' : 'Official / Excused Leave — deducted from this student\'s total classes & monthly working days'}
-                            >
-                              Leave
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-center">
-                          {stStatus !== 'PRESENT' ? (
-                            waUrl ? (
-                              <a
-                                href={waUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold shadow-sm transition-all"
-                                title="Send WhatsApp alert to parent"
-                              >
-                                <MessageSquare className="w-3.5 h-3.5" />
-                                <span>WhatsApp Parent</span>
-                              </a>
-                            ) : (
-                              <span className="text-[10px] text-slate-400 italic">No Phone</span>
-                            )
-                          ) : (
-                            <span className="text-[10px] text-slate-300">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
+                  students.map((st) => (
+                    <PeriodAttendanceRow
+                      key={st.id}
+                      student={st}
+                      status={attendance[st.id] || 'PRESENT'}
+                      isLockedByLeave={Boolean(declaredLeave?.isLeave)}
+                      isLockedByExisting={isAlreadyMarked && !isEditing}
+                      leaveReason={declaredLeave?.reason}
+                      subjectName={selectedCS?.subject.name || 'Subject'}
+                      period={period}
+                      selectedDate={selectedDate}
+                      onStatusChange={handleStatusChange}
+                    />
+                  ))
                 ) : (
                   <tr>
                     <td colSpan={6} className="px-6 py-8 text-center text-slate-400">

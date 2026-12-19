@@ -5,6 +5,15 @@
 body {
   background-color: #F8FAFC;
   color: #0F172A;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a, select, input {
+  touch-action: manipulation;
+}
+
+.overflow-x-auto, .overflow-y-auto {
+  -webkit-overflow-scrolling: touch;
 }
 
 .font-arabic {

@@ -1,10 +1,112 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { CheckCircle2, XCircle, Clock, Save, Sparkles, MessageSquare, AlertCircle, Lock } from 'lucide-react';
 import api from '../utils/api';
 import { Class, Student } from '../types';
 import { Navbar } from '../components/Navbar';
 import { useAcademic } from '../context/AcademicContext';
 import { getHijriDateString } from '../utils/hijri';
+
+interface DailyRowProps {
+  student: Student;
+  status: 'PRESENT' | 'ABSENT' | 'LEAVE';
+  disabled: boolean;
+  classNameLabel: string;
+  selectedDate: string;
+  onToggle: (studentId: string, status: 'PRESENT' | 'ABSENT' | 'LEAVE') => void;
+}
+
+const DailyAttendanceRow = React.memo<DailyRowProps>(
+  ({ student: st, status, disabled, classNameLabel, selectedDate, onToggle }) => {
+    let waUrl: string | null = null;
+    if (status !== 'PRESENT') {
+      const rawPhone = st.parentPhone || st.phone || '';
+      if (rawPhone) {
+        const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
+        const formattedPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+        const text = `Sirajul Huda College Alert: Your ward ${st.name} (Reg No: ${st.registerNumber}, Class ${classNameLabel}) was marked ${status} for daily college attendance on ${selectedDate}.`;
+        waUrl = `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
+      }
+    }
+
+    return (
+      <tr
+        className={`hover:bg-slate-50/80 transition-colors ${
+          status === 'ABSENT' ? 'bg-rose-50/30' : status === 'LEAVE' ? 'bg-amber-50/40' : ''
+        }`}
+      >
+        <td className="px-6 py-4 font-bold text-slate-900">#{st.rollNumber}</td>
+        <td className="px-6 py-4 font-bold text-brand-700">{st.registerNumber}</td>
+        <td className="px-6 py-4 font-extrabold text-slate-900 text-sm">{st.name}</td>
+        <td className="px-6 py-4">
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onToggle(st.id, 'PRESENT')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors duration-100 ${
+                status === 'PRESENT'
+                  ? 'bg-emerald-600 text-white shadow-md ring-2 ring-emerald-400/50'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Present</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onToggle(st.id, 'ABSENT')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors duration-100 ${
+                status === 'ABSENT'
+                  ? 'bg-rose-600 text-white shadow-md ring-2 ring-rose-400/50'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+            >
+              <XCircle className="w-4 h-4" />
+              <span>Absent</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => onToggle(st.id, 'LEAVE')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors duration-100 ${
+                status === 'LEAVE'
+                  ? 'bg-amber-500 text-white shadow-md ring-2 ring-amber-400/50'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              } ${disabled ? 'opacity-40 cursor-not-allowed' : ''}`}
+              title="Official / Excused Leave — deducts this day only from this student's total working days"
+            >
+              <Clock className="w-4 h-4" />
+              <span>Leave</span>
+            </button>
+          </div>
+        </td>
+        <td className="px-6 py-4 text-center">
+          {status !== 'PRESENT' ? (
+            waUrl ? (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold shadow-sm transition-colors"
+                title="Send WhatsApp alert to parent"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>WhatsApp Parent</span>
+              </a>
+            ) : (
+              <span className="text-[10px] text-slate-400 italic">No Phone</span>
+            )
+          ) : (
+            <span className="text-[10px] text-slate-300">—</span>
+          )}
+        </td>
+      </tr>
+    );
+  }
+);
 
 export const MarkDailyAttendance: React.FC = () => {
   const { selectedDate, setSelectedDate } = useAcademic();
@@ -81,15 +183,18 @@ export const MarkDailyAttendance: React.FC = () => {
     setAttendanceState(updated);
   };
 
-  const handleToggle = (studentId: string, status: 'PRESENT' | 'ABSENT' | 'LEAVE') => {
-    if (declaredLeave?.isLeave) {
-      alert(
-        `Attendance cannot be marked: This day (${selectedDate}) is declared as leave for Class ${selectedClass?.name} because of: "${declaredLeave.reason}".`
-      );
-      return;
-    }
-    setAttendanceState((prev) => ({ ...prev, [studentId]: status }));
-  };
+  const handleToggle = useCallback(
+    (studentId: string, status: 'PRESENT' | 'ABSENT' | 'LEAVE') => {
+      if (declaredLeave?.isLeave) {
+        alert(
+          `Attendance cannot be marked: This day (${selectedDate}) is declared as leave for Class ${selectedClass?.name} because of: "${declaredLeave.reason}".`
+        );
+        return;
+      }
+      setAttendanceState((prev) => (prev[studentId] === status ? prev : { ...prev, [studentId]: status }));
+    },
+    [declaredLeave, selectedDate, selectedClass?.name]
+  );
 
   const generateWhatsAppUrl = (student: Student, status: string) => {
     const rawPhone = student.parentPhone || student.phone || '';
@@ -296,95 +401,17 @@ export const MarkDailyAttendance: React.FC = () => {
                     </td>
                   </tr>
                 ) : students.length > 0 ? (
-                  students.map((st) => {
-                    const status = attendanceState[st.id] || 'PRESENT';
-                    const waUrl = generateWhatsAppUrl(st, status);
-
-                    return (
-                      <tr
-                        key={st.id}
-                        className={`hover:bg-slate-50/80 transition-colors ${
-                          status === 'ABSENT'
-                            ? 'bg-rose-50/30'
-                            : status === 'LEAVE'
-                            ? 'bg-amber-50/40'
-                            : ''
-                        }`}
-                      >
-                        <td className="px-6 py-4 font-bold text-slate-900">#{st.rollNumber}</td>
-                        <td className="px-6 py-4 font-bold text-brand-700">{st.registerNumber}</td>
-                        <td className="px-6 py-4 font-extrabold text-slate-900 text-sm">
-                          {st.name}
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex items-center justify-center gap-2">
-                            <button
-                              type="button"
-                              disabled={Boolean(declaredLeave?.isLeave)}
-                              onClick={() => handleToggle(st.id, 'PRESENT')}
-                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                                status === 'PRESENT'
-                                  ? 'bg-emerald-600 text-white shadow-md ring-2 ring-emerald-400/50'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : ''}`}
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                              <span>Present</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={Boolean(declaredLeave?.isLeave)}
-                              onClick={() => handleToggle(st.id, 'ABSENT')}
-                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                                status === 'ABSENT'
-                                  ? 'bg-rose-600 text-white shadow-md ring-2 ring-rose-400/50'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : ''}`}
-                            >
-                              <XCircle className="w-4 h-4" />
-                              <span>Absent</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              disabled={Boolean(declaredLeave?.isLeave)}
-                              onClick={() => handleToggle(st.id, 'LEAVE')}
-                              className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-                                status === 'LEAVE'
-                                  ? 'bg-amber-500 text-white shadow-md ring-2 ring-amber-400/50'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              } ${declaredLeave?.isLeave ? 'opacity-40 cursor-not-allowed' : ''}`}
-                              title="Official / Excused Leave — deducts this day only from this student's total working days"
-                            >
-                              <Clock className="w-4 h-4" />
-                              <span>Leave</span>
-                            </button>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4 text-center">
-                          {status !== 'PRESENT' ? (
-                            waUrl ? (
-                              <a
-                                href={waUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold shadow-sm transition-all"
-                                title="Send WhatsApp alert to parent"
-                              >
-                                <MessageSquare className="w-3.5 h-3.5" />
-                                <span>WhatsApp Parent</span>
-                              </a>
-                            ) : (
-                              <span className="text-[10px] text-slate-400 italic">No Phone</span>
-                            )
-                          ) : (
-                            <span className="text-[10px] text-slate-300">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
+                  students.map((st) => (
+                    <DailyAttendanceRow
+                      key={st.id}
+                      student={st}
+                      status={attendanceState[st.id] || 'PRESENT'}
+                      disabled={Boolean(declaredLeave?.isLeave)}
+                      classNameLabel={selectedClass?.name || 'Class'}
+                      selectedDate={selectedDate}
+                      onToggle={handleToggle}
+                    />
+                  ))
                 ) : (
                   <tr>
                     <td colSpan={5} className="px-6 py-8 text-center text-slate-400">

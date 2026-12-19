@@ -229,13 +229,25 @@ export const getCalendarMonthGrid = async (req: Request, res: Response) => {
     const totalDaysInMonth = new Date(month.year, monthIdx + 1, 0).getDate();
     const firstDayWeekday = new Date(month.year, monthIdx, 1).getDay(); // 0 = Sun, 1 = Mon ...
 
-    const [declaredHolidays, classes] = await Promise.all([
+    const monthStartStr = `${month.year}-${String(monthIdx + 1).padStart(2, '0')}-01`;
+    const monthEndStr = `${month.year}-${String(monthIdx + 1).padStart(2, '0')}-${String(totalDaysInMonth).padStart(2, '0')}`;
+
+    const [declaredHolidays, classes, sessionGroups] = await Promise.all([
       prisma.institutionHoliday.findMany({
         where: { academicYearId: month.academicYearId },
       }),
       prisma.class.findMany({ select: { id: true, name: true } }),
+      prisma.attendanceSession.groupBy({
+        by: ['date'],
+        where: {
+          date: { gte: monthStartStr, lte: monthEndStr },
+          ...(classId ? { classId: String(classId) } : {}),
+        },
+        _count: { _all: true },
+      }),
     ]);
     const classNameMap = new Map(classes.map((c) => [c.id, c.name]));
+    const sessionsByDate = new Map(sessionGroups.map((g) => [g.date, g._count._all]));
 
     const calendarDays: any[] = [];
     let sundayCount = 0;
@@ -278,9 +290,7 @@ export const getCalendarMonthGrid = async (req: Request, res: Response) => {
         else holidayCount++;
       }
 
-      const sessionsCount = await prisma.attendanceSession.count({
-        where: { date: fullDateStr, ...(classId ? { classId: String(classId) } : {}) },
-      });
+      const sessionsCount = sessionsByDate.get(fullDateStr) || 0;
 
       const isHolidayForScope = Boolean(collegeWideHoliday) || Boolean(activeClassLeave) || isWeeklyOff;
 

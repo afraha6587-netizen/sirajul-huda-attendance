@@ -107,67 +107,70 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
       orderBy: { subject: { name: 'asc' } },
     });
 
-    // 4. Calculate Subject Breakdown for Student (deducting official student leaves)
-    const totalWorkingDays = await calculateNetWorkingDaysForMonth(month.id, student.classId);
+    // 4. Calculate Subject Breakdown for Student in ONE parallel batch
+    const [totalWorkingDays, monthSessions, studentRecords] = await Promise.all([
+      calculateNetWorkingDaysForMonth(month.id, student.classId),
+      prisma.attendanceSession.findMany({
+        where: { classId: student.classId, date: { gte: startStr, lte: endStr } },
+        select: { classSubjectId: true },
+      }),
+      prisma.attendanceRecord.findMany({
+        where: {
+          studentId: student.id,
+          session: { date: { gte: startStr, lte: endStr } },
+        },
+        select: { status: true, session: { select: { classSubjectId: true } } },
+      }),
+    ]);
+
+    const takenByCS = new Map<string, number>();
+    for (const s of monthSessions) {
+      takenByCS.set(s.classSubjectId, (takenByCS.get(s.classSubjectId) || 0) + 1);
+    }
+    const studentByCS = new Map<string, { present: number; leave: number }>();
+    for (const r of studentRecords) {
+      const csId = r.session.classSubjectId;
+      let b = studentByCS.get(csId);
+      if (!b) {
+        b = { present: 0, leave: 0 };
+        studentByCS.set(csId, b);
+      }
+      if (r.status === 'PRESENT') b.present += 1;
+      else if (r.status === 'LEAVE') b.leave += 1;
+    }
+
     let grandTotalAttended = 0;
     let grandTotalTaken = 0;
     let totalStudentSubjectLeaves = 0;
 
-    const subjectBreakdown = await Promise.all(
-      classSubjects.map(async (cs) => {
-        const config = cs.subjectMonthlyConfigs[0];
-        const available = config ? config.availableClasses : totalWorkingDays;
+    const subjectBreakdown = classSubjects.map((cs) => {
+      const config = cs.subjectMonthlyConfigs[0];
+      const available = config ? config.availableClasses : totalWorkingDays;
+      const takenCount = takenByCS.get(cs.id) || 0;
+      const b = studentByCS.get(cs.id);
+      const attendedCount = b?.present || 0;
+      const leaveCount = b?.leave || 0;
 
-        const [takenCount, attendedCount, leaveCount] = await Promise.all([
-          prisma.attendanceSession.count({
-            where: {
-              classSubjectId: cs.id,
-              date: { gte: startStr, lte: endStr },
-            },
-          }),
-          prisma.attendanceRecord.count({
-            where: {
-              studentId: student!.id,
-              status: 'PRESENT',
-              session: {
-                classSubjectId: cs.id,
-                date: { gte: startStr, lte: endStr },
-              },
-            },
-          }),
-          prisma.attendanceRecord.count({
-            where: {
-              studentId: student!.id,
-              status: 'LEAVE',
-              session: {
-                classSubjectId: cs.id,
-                date: { gte: startStr, lte: endStr },
-              },
-            },
-          }),
-        ]);
+      grandTotalAttended += attendedCount;
+      grandTotalTaken += takenCount;
+      totalStudentSubjectLeaves += leaveCount;
 
-        grandTotalAttended += attendedCount;
-        grandTotalTaken += takenCount;
-        totalStudentSubjectLeaves += leaveCount;
+      const netTaken = Math.max(0, takenCount - leaveCount);
+      const percentage = netTaken > 0 ? Math.min(100, Number(((attendedCount / netTaken) * 100).toFixed(2))) : 0;
 
-        const netTaken = Math.max(0, takenCount - leaveCount);
-        const percentage = netTaken > 0 ? Math.min(100, Number(((attendedCount / netTaken) * 100).toFixed(2))) : 0;
-
-        return {
-          subjectName: cs.subject.name,
-          arabicName: cs.subject.arabicName || cs.subject.name,
-          teacherName: cs.teacher.name,
-          availableClasses: available,
-          takenClasses: takenCount,
-          leaveCount,
-          netTaken,
-          notTakenClasses: Math.max(0, available - takenCount),
-          attendedCount,
-          percentage,
-        };
-      })
-    );
+      return {
+        subjectName: cs.subject.name,
+        arabicName: cs.subject.arabicName || cs.subject.name,
+        teacherName: cs.teacher.name,
+        availableClasses: available,
+        takenClasses: takenCount,
+        leaveCount,
+        netTaken,
+        notTakenClasses: Math.max(0, available - takenCount),
+        attendedCount,
+        percentage,
+      };
+    });
 
     // 5. Day-wise Attendance & Official Leave Deductions (only full-day teacher absences deduct a full day)
     const [teacherAbsences, presentDaysCount, studentDailyLeaveRecords] = await Promise.all([

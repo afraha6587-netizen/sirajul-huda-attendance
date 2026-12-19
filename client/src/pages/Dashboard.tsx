@@ -34,23 +34,20 @@ export const Dashboard: React.FC = () => {
   const [showTeacherAttendanceModal, setShowTeacherAttendanceModal] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
+    let active = true;
+    if (!stats) setLoading(true);
     api.get('/reports/dashboard', { params: { monthId: selectedMonthId } })
-      .then((res) => setStats(res.data))
+      .then((res) => {
+        if (active) setStats(res.data);
+      })
       .catch((err) => console.error(err))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [selectedMonthId]);
-
-  if (loading) {
-    return (
-      <div className="flex-1 bg-surface-bg flex items-center justify-center p-8 min-h-screen">
-        <div className="flex items-center gap-3 text-brand-600 font-bold text-sm animate-pulse">
-          <div className="w-5 h-5 border-2 border-brand-600 border-t-transparent rounded-full animate-spin"></div>
-          <span>Loading Dashboard...</span>
-        </div>
-      </div>
-    );
-  }
 
   const kpiCards = [
     { title: 'Total Students', value: stats?.totalStudents || 0, icon: Users, color: 'text-brand-600', bg: 'bg-brand-50' },
@@ -63,6 +60,14 @@ export const Dashboard: React.FC = () => {
     <div className="flex-1 bg-surface-bg min-h-screen pb-12">
       <Navbar title="Dashboard" subtitle="Overview of college attendance and academic status" />
 
+      {loading && !stats ? (
+        <div className="flex items-center justify-center p-16">
+          <div className="flex items-center gap-3 text-brand-600 font-bold text-sm">
+            <div className="w-5 h-5 border-2 border-brand-600 border-t-transparent rounded-full animate-spin"></div>
+            <span>Loading Dashboard...</span>
+          </div>
+        </div>
+      ) : (
       <main className="max-w-7xl mx-auto px-6 pt-6 space-y-6">
         {/* Top KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -78,9 +83,9 @@ export const Dashboard: React.FC = () => {
                   if (isStudentsCard) setShowStudentsModal(true);
                   if (isTeachersCard) setShowTeacherAttendanceModal(true);
                 }}
-                className={`bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between transition-all ${
+                className={`bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between transition-colors duration-150 ${
                   isStudentsCard || isTeachersCard
-                    ? 'cursor-pointer hover:border-brand-500 hover:shadow-md hover:scale-[1.02]'
+                    ? 'cursor-pointer hover:border-brand-500 hover:shadow-md'
                     : ''
                 }`}
                 title={
@@ -178,7 +183,7 @@ export const Dashboard: React.FC = () => {
                       contentStyle={{ backgroundColor: '#0F172A', borderRadius: '12px', border: 'none', color: '#FFF' }}
                       formatter={(val: any) => [`${val}%`, 'Average Attendance']}
                     />
-                    <Bar dataKey="percentage" fill="#0D9488" radius={[8, 8, 0, 0]} maxBarSize={48} />
+                    <Bar dataKey="percentage" fill="#0D9488" radius={[8, 8, 0, 0]} maxBarSize={48} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : (
@@ -298,6 +303,7 @@ export const Dashboard: React.FC = () => {
           </div>
         </div>
       </main>
+      )}
 
       {/* Interactive Modals */}
       {showStudentsModal && (
