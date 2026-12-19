@@ -13,21 +13,17 @@ export const cleanResetSystem = async (_req: Request, res: Response) => {
     await cleanResetDatabase();
     res.json({
       message: 'System database successfully wiped clean! Ready for official college roster.',
-      adminEmail: 'admin@college.edu',
-      adminPassword: 'Admin@123456',
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to perform clean reset' });
   }
 };
 
-export const seedSystem = async (req: Request, res: Response) => {
+export const seedSystem = async (_req: Request, res: Response) => {
   try {
     await ensureAdminSeeded();
     res.json({
       message: 'System database successfully initialized!',
-      adminEmail: 'admin@college.edu',
-      adminPassword: 'Admin@123456',
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'Failed to seed system' });
@@ -40,18 +36,13 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
     const queryTerm = String(registerNumber || search || '').trim();
 
     if (!queryTerm) {
-      return res.status(400).json({ error: 'Please enter a Register Number, Roll Number, or Student Name' });
+      return res.status(400).json({ error: 'Please enter your exact Register Number' });
     }
 
-    // 1. Search Student flexible matching
-    let student = await prisma.student.findFirst({
+    // 1. Exact Register Number match only (prevents student data enumeration via partial name search)
+    const student = await prisma.student.findFirst({
       where: {
-        OR: [
-          { registerNumber: { equals: queryTerm } },
-          { registerNumber: { contains: queryTerm } },
-          { name: { contains: queryTerm } },
-          ...(isNaN(Number(queryTerm)) ? [] : [{ rollNumber: Number(queryTerm) }]),
-        ],
+        registerNumber: { equals: queryTerm },
         active: true,
       },
       include: {
@@ -64,7 +55,7 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
     });
 
     if (!student) {
-      return res.status(404).json({ error: `No active student found matching "${queryTerm}"` });
+      return res.status(404).json({ error: `No active student found with Register Number "${queryTerm}". Please enter your exact Register Number.` });
     }
 
     // 2. Resolve Academic Month (selected monthId or current active month matching today)
@@ -178,11 +169,12 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
       })
     );
 
-    // 5. Day-wise Attendance & Official Leave Deductions
+    // 5. Day-wise Attendance & Official Leave Deductions (only full-day teacher absences deduct a full day)
     const [teacherAbsences, presentDaysCount, studentDailyLeaveRecords] = await Promise.all([
       prisma.teacherAttendance.findMany({
         where: {
           date: { gte: startStr, lte: endStr },
+          period: null,
           OR: [{ classId: student.classId }, { classId: null }],
         },
         select: { date: true },
@@ -273,5 +265,123 @@ export const getPublicStudentAttendance = async (req: Request, res: Response) =>
   } catch (error: any) {
     console.error('Public student search error:', error);
     res.status(500).json({ error: error.message || 'Failed to search student attendance' });
+  }
+};
+
+export const getPublicStudentCertificate = async (req: Request, res: Response) => {
+  try {
+    const { registerNumber, monthId } = req.query;
+    const regNo = String(registerNumber || '').trim();
+
+    if (!regNo) {
+      return res.status(400).json({ error: 'Exact Register Number is required' });
+    }
+
+    const student = await prisma.student.findFirst({
+      where: { registerNumber: { equals: regNo }, active: true },
+      include: { class: { include: { academicYear: true } } },
+    });
+
+    if (!student) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+
+    const month = monthId
+      ? await prisma.academicMonth.findUnique({ where: { id: String(monthId) } })
+      : await prisma.academicMonth.findFirst({ orderBy: [{ year: 'desc' }, { id: 'desc' }] });
+
+    if (!month) {
+      return res.status(404).json({ error: 'Academic month not found' });
+    }
+
+    const monthMap: Record<string, number> = {
+      january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
+      july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+    };
+    const monthIdx = monthMap[month.monthName.toLowerCase()] ?? 6;
+    const startStr = new Date(Date.UTC(month.year, monthIdx, 1)).toISOString().split('T')[0];
+    const endStr = new Date(Date.UTC(month.year, monthIdx + 1, 0, 23, 59, 59)).toISOString().split('T')[0];
+
+    const classSubjects = await prisma.classSubject.findMany({
+      where: { classId: student.classId, active: true },
+      include: { subject: true, teacher: true },
+    });
+
+    const workingDays = await calculateNetWorkingDaysForMonth(month.id, student.classId);
+
+    let totalAttended = 0;
+    let totalTaken = 0;
+    let totalLeaves = 0;
+
+    const subjectBreakdown = await Promise.all(
+      classSubjects.map(async (cs) => {
+        const [taken, attended, leaveCount] = await Promise.all([
+          prisma.attendanceSession.count({
+            where: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
+          }),
+          prisma.attendanceRecord.count({
+            where: {
+              studentId: student.id,
+              status: 'PRESENT',
+              session: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
+            },
+          }),
+          prisma.attendanceRecord.count({
+            where: {
+              studentId: student.id,
+              status: 'LEAVE',
+              session: { classSubjectId: cs.id, date: { gte: startStr, lte: endStr } },
+            },
+          }),
+        ]);
+
+        const netTaken = Math.max(0, taken - leaveCount);
+        totalAttended += attended;
+        totalTaken += taken;
+        totalLeaves += leaveCount;
+
+        return {
+          subjectName: cs.subject.name,
+          arabicName: cs.subject.arabicName,
+          teacherName: cs.teacher.name,
+          attended,
+          taken,
+          leaveCount,
+          netTaken,
+          percentage: netTaken > 0 ? Math.min(100, Number(((attended / netTaken) * 100).toFixed(2))) : 0,
+        };
+      })
+    );
+
+    const netTotalTaken = Math.max(0, totalTaken - totalLeaves);
+    const overallPercentage = netTotalTaken > 0 ? Math.min(100, Number(((totalAttended / netTotalTaken) * 100).toFixed(2))) : 0;
+    const settings = await prisma.systemSettings.findFirst();
+
+    res.json({
+      certificateNo: `SHC-NOC-${student.registerNumber}-${month.year}`,
+      issueDate: new Date().toISOString().split('T')[0],
+      collegeName: settings?.collegeName || 'Sirajul Huda College of Science and Integrated Studies, Nadapuram',
+      university: 'Jamiathul Hind Al Islamiya',
+      student: {
+        id: student.id,
+        name: student.name,
+        registerNumber: student.registerNumber,
+        rollNumber: student.rollNumber,
+        className: student.class.name,
+        academicYearName: student.class.academicYear.name,
+      },
+      monthName: month.monthName,
+      year: month.year,
+      workingDays,
+      totalAttended,
+      totalTaken,
+      totalLeaves,
+      netTotalTaken,
+      overallPercentage,
+      isEligible: overallPercentage >= (settings?.attendanceThreshold || 75.0),
+      subjectBreakdown,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || 'Failed to generate certificate' });
   }
 };

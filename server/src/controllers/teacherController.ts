@@ -47,21 +47,27 @@ export const createTeacher = async (req: AuthRequest, res: Response) => {
     let userId: string | undefined = undefined;
 
     if (email && password) {
+      const cleanEmail = String(email).trim().toLowerCase();
+      const rawPassword = String(password);
+      if (rawPassword.length < 6) {
+        return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+      }
+
       const teacherUserCount = await prisma.user.count({ where: { role: 'TEACHER' } });
       if (teacherUserCount >= maxTeachers) {
         return res.status(400).json({ error: `Maximum limit of ${maxTeachers} Teacher login account(s) reached. Increase the limit in User Management or System Settings to add more.` });
       }
 
-      const existingUser = await prisma.user.findUnique({ where: { email } });
+      const existingUser = await prisma.user.findUnique({ where: { email: cleanEmail } });
       if (existingUser) {
-        return res.status(400).json({ error: `Email ${email} is already registered` });
+        return res.status(400).json({ error: `Email ${cleanEmail} is already registered` });
       }
 
-      const passwordHash = await bcrypt.hash(password, 10);
+      const passwordHash = await bcrypt.hash(rawPassword, 10);
       const user = await prisma.user.create({
         data: {
-          email,
-          name,
+          email: cleanEmail,
+          name: String(name).trim(),
           passwordHash,
           role: 'TEACHER',
         },
@@ -105,20 +111,37 @@ export const updateTeacher = async (req: AuthRequest, res: Response) => {
     }
 
     if (email) {
+      const cleanEmail = String(email).trim().toLowerCase();
+      if (password && String(password).length < 6) {
+        return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+      }
       if (currentTeacher.userId) {
+        const dup = await prisma.user.findFirst({
+          where: { email: cleanEmail, NOT: { id: currentTeacher.userId } },
+        });
+        if (dup) {
+          return res.status(400).json({ error: `Email ${cleanEmail} is already in use` });
+        }
         await prisma.user.update({
           where: { id: currentTeacher.userId },
           data: {
-            email,
+            email: cleanEmail,
             name: name || currentTeacher.name,
-            ...(password && { passwordHash: await bcrypt.hash(password, 10) }),
+            ...(password && { passwordHash: await bcrypt.hash(String(password), 10) }),
           },
         });
       } else {
-        const passwordHash = await bcrypt.hash(password || 'teacher123', 10);
+        if (!password || String(password).length < 6) {
+          return res.status(400).json({ error: 'A password of at least 6 characters is required to create a login account' });
+        }
+        const dup = await prisma.user.findUnique({ where: { email: cleanEmail } });
+        if (dup) {
+          return res.status(400).json({ error: `Email ${cleanEmail} is already in use` });
+        }
+        const passwordHash = await bcrypt.hash(String(password), 10);
         const newUser = await prisma.user.create({
           data: {
-            email,
+            email: cleanEmail,
             name: name || currentTeacher.name,
             passwordHash,
             role: 'TEACHER',
@@ -201,7 +224,15 @@ export const getTeacherAttendance = async (req: AuthRequest, res: Response) => {
     const { teacherId, date } = req.query;
     const where: any = {};
 
-    if (teacherId) where.teacherId = String(teacherId);
+    if (req.user?.role === 'ADMIN') {
+      if (teacherId) where.teacherId = String(teacherId);
+    } else {
+      const myTeacher = await prisma.teacher.findFirst({ where: { userId: req.user?.id } });
+      if (!myTeacher) {
+        return res.json([]);
+      }
+      where.teacherId = myTeacher.id;
+    }
     if (date) where.date = String(date);
 
     const records = await prisma.teacherAttendance.findMany({
@@ -249,13 +280,8 @@ export const saveTeacherAttendance = async (req: AuthRequest, res: Response) => 
           : null;
         if (teacherByEmail) {
           teacherId = teacherByEmail.id;
-        } else if (teacherId) {
-          const teacherExists = await prisma.teacher.findUnique({ where: { id: teacherId } });
-          if (!teacherExists) {
-            return res.status(404).json({ error: 'Teacher profile not found for this account' });
-          }
         } else {
-          return res.status(404).json({ error: 'Teacher profile not found for this account' });
+          return res.status(404).json({ error: 'No teacher profile is linked to your account. Please ask the Super Admin to link your profile.' });
         }
       }
     }

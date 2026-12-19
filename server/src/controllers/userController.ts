@@ -12,7 +12,7 @@ export const getUsers = async (_req: AuthRequest, res: Response) => {
         email: true,
         name: true,
         role: true,
-        plainPassword: true,
+        isApproved: true,
         createdAt: true,
         teacher: { select: { id: true, name: true, code: true } },
       },
@@ -32,6 +32,14 @@ export const createUser = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Name, Email/ID, Password, and Role are required' });
     }
 
+    const cleanName = String(name).trim();
+    const cleanEmail = String(email).trim().toLowerCase();
+    const rawPassword = String(password);
+
+    if (rawPassword.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+    }
+
     const targetRole = role === 'ADMIN' ? 'ADMIN' : 'TEACHER';
     const { maxAdmins, maxTeachers } = await getUserLimits();
 
@@ -47,18 +55,17 @@ export const createUser = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    const existing = await prisma.user.findUnique({ where: { email } });
+    const existing = await prisma.user.findUnique({ where: { email: cleanEmail } });
     if (existing) {
-      return res.status(400).json({ error: `User with Email/ID "${email}" already exists` });
+      return res.status(400).json({ error: `User with Email/ID "${cleanEmail}" already exists` });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(rawPassword, 10);
     const user = await prisma.user.create({
       data: {
-        name,
-        email,
+        name: cleanName,
+        email: cleanEmail,
         passwordHash,
-        plainPassword: password,
         role: targetRole,
       },
       select: {
@@ -66,7 +73,6 @@ export const createUser = async (req: AuthRequest, res: Response) => {
         email: true,
         name: true,
         role: true,
-        plainPassword: true,
         createdAt: true,
       },
     });
@@ -97,20 +103,24 @@ export const updateUser = async (req: AuthRequest, res: Response) => {
       }
     }
 
-    if (email) {
-      const existing = await prisma.user.findFirst({ where: { email, NOT: { id } } });
+    const cleanEmail = email ? String(email).trim().toLowerCase() : undefined;
+    if (cleanEmail) {
+      const existing = await prisma.user.findFirst({ where: { email: cleanEmail, NOT: { id } } });
       if (existing) {
-        return res.status(400).json({ error: `Email/ID "${email}" is already in use` });
+        return res.status(400).json({ error: `Email/ID "${cleanEmail}" is already in use` });
       }
     }
 
     const updatedData: any = {};
-    if (name) updatedData.name = name;
-    if (email) updatedData.email = email;
-    if (role) updatedData.role = role;
+    if (name) updatedData.name = String(name).trim();
+    if (cleanEmail) updatedData.email = cleanEmail;
+    if (role === 'ADMIN' || role === 'TEACHER') updatedData.role = role;
     if (password) {
-      updatedData.passwordHash = await bcrypt.hash(password, 10);
-      updatedData.plainPassword = password;
+      const rawPassword = String(password);
+      if (rawPassword.length < 6) {
+        return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+      }
+      updatedData.passwordHash = await bcrypt.hash(rawPassword, 10);
     }
 
     const user = await prisma.user.update({
@@ -121,7 +131,6 @@ export const updateUser = async (req: AuthRequest, res: Response) => {
         email: true,
         name: true,
         role: true,
-        plainPassword: true,
       },
     });
 

@@ -1,19 +1,37 @@
 import { Request, Response } from 'express';
 import { prisma } from '../utils/prisma';
 
-// Helper to calculate exact Net Working Days (Total days - Sundays - declared holidays / class leaves without double counting)
+const WEEKDAY_MAP: Record<string, number> = {
+  SUNDAY: 0,
+  MONDAY: 1,
+  TUESDAY: 2,
+  WEDNESDAY: 3,
+  THURSDAY: 4,
+  FRIDAY: 5,
+  SATURDAY: 6,
+};
+
+const MONTH_MAP: Record<string, number> = {
+  january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
+  july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+};
+
+function getWeeklyOffDayIndex(weeklyOffDay?: string | null): number {
+  const key = String(weeklyOffDay || 'SUNDAY').toUpperCase();
+  return WEEKDAY_MAP[key] ?? 0;
+}
+
+// Helper to calculate exact Net Working Days (Total days - configured weekly off day - declared holidays / class leaves without double counting)
 export async function calculateNetWorkingDaysForMonth(academicMonthId: string, classId?: string): Promise<number> {
   const month = await prisma.academicMonth.findUnique({
     where: { id: academicMonthId },
+    include: { academicYear: true },
   });
   if (!month) return 23;
 
-  const monthMap: Record<string, number> = {
-    january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
-    july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
-  };
-  const monthIdx = monthMap[month.monthName.toLowerCase()] ?? 6;
+  const monthIdx = MONTH_MAP[month.monthName.toLowerCase()] ?? 6;
   const totalDaysInMonth = new Date(month.year, monthIdx + 1, 0).getDate();
+  const weeklyOffIdx = getWeeklyOffDayIndex(month.academicYear?.weeklyOffDay);
 
   // Fetch all declared holidays affecting working days for this academic year
   const declaredHolidays = await prisma.institutionHoliday.findMany({
@@ -36,7 +54,7 @@ export async function calculateNetWorkingDaysForMonth(academicMonthId: string, c
 
   for (let dayNum = 1; dayNum <= totalDaysInMonth; dayNum++) {
     const dateObj = new Date(month.year, monthIdx, dayNum);
-    const isSunday = dateObj.getDay() === 0; // 0 = Sunday
+    const isWeeklyOff = dateObj.getDay() === weeklyOffIdx;
 
     const dayStr = dayNum < 10 ? `0${dayNum}` : `${dayNum}`;
     const monthNumStr = (monthIdx + 1) < 10 ? `0${monthIdx + 1}` : `${monthIdx + 1}`;
@@ -47,8 +65,8 @@ export async function calculateNetWorkingDaysForMonth(academicMonthId: string, c
       (h) => fullDateStr >= h.startDate && fullDateStr <= h.endDate
     );
 
-    // Count day ONLY if it is NOT Sunday and NOT a declared holiday
-    if (!isSunday && !isDeclaredHoliday) {
+    // Count day ONLY if it is NOT weekly off and NOT a declared holiday
+    if (!isWeeklyOff && !isDeclaredHoliday) {
       workingDaysCount++;
     }
   }
@@ -68,20 +86,56 @@ export const getHolidays = async (req: Request, res: Response) => {
   try {
     const { monthId, yearId, classId } = req.query;
     const where: any = {};
-    if (monthId) where.monthId = String(monthId);
     if (yearId) where.academicYearId = String(yearId);
 
-    const holidays = await prisma.institutionHoliday.findMany({
-      where,
-      include: { academicMonth: true },
-      orderBy: { startDate: 'asc' },
+    const [holidays, classes] = await Promise.all([
+      prisma.institutionHoliday.findMany({
+        where,
+        include: { academicMonth: true },
+        orderBy: { startDate: 'asc' },
+      }),
+      prisma.class.findMany({ select: { id: true, name: true } }),
+    ]);
+
+    const classNameMap = new Map(classes.map((c) => [c.id, c.name]));
+
+    let filtered = holidays;
+
+    // Match by overlapping date range for the selected month (catches multi-month leaves too)
+    if (monthId) {
+      const month = await prisma.academicMonth.findUnique({ where: { id: String(monthId) } });
+      if (month) {
+        const monthIdx = MONTH_MAP[month.monthName.toLowerCase()] ?? 6;
+        const startStr = new Date(Date.UTC(month.year, monthIdx, 1)).toISOString().split('T')[0];
+        const endStr = new Date(Date.UTC(month.year, monthIdx + 1, 0)).toISOString().split('T')[0];
+        filtered = filtered.filter(
+          (h) => h.monthId === String(monthId) || (h.startDate <= endStr && h.endDate >= startStr)
+        );
+      } else {
+        filtered = filtered.filter((h) => h.monthId === String(monthId));
+      }
+    }
+
+    if (classId) {
+      filtered = filtered.filter(
+        (h) => !h.type.startsWith('CLASS_LEAVE:') || h.type === `CLASS_LEAVE:${classId}`
+      );
+    }
+
+    const enriched = filtered.map((h) => {
+      if (h.type && h.type.startsWith('CLASS_LEAVE:')) {
+        const targetClassId = h.type.split(':')[1];
+        return {
+          ...h,
+          isClassSpecific: true,
+          targetClassId,
+          targetClassName: classNameMap.get(targetClassId) || 'Unknown Class',
+        };
+      }
+      return { ...h, isClassSpecific: false, targetClassId: null, targetClassName: null };
     });
 
-    const filtered = classId
-      ? holidays.filter((h) => !h.type.startsWith('CLASS_LEAVE:') || h.type === `CLASS_LEAVE:${classId}`)
-      : holidays;
-
-    res.json(filtered);
+    res.json(enriched);
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch holidays' });
   }
@@ -95,13 +149,19 @@ export const createHoliday = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Title, Start Date, End Date, and Academic Year are required' });
     }
 
+    const cleanStart = String(startDate).trim();
+    const cleanEnd = String(endDate).trim();
+    if (cleanStart > cleanEnd) {
+      return res.status(400).json({ error: 'Start Date cannot be after End Date' });
+    }
+
     const holidayType = classId ? `CLASS_LEAVE:${classId}` : (type || 'HOLIDAY');
 
     const holiday = await prisma.institutionHoliday.create({
       data: {
         title: String(title).trim(),
-        startDate: String(startDate).trim(),
-        endDate: String(endDate).trim(),
+        startDate: cleanStart,
+        endDate: cleanEnd,
         type: holidayType,
         academicYearId,
         monthId: monthId || undefined,
@@ -148,7 +208,7 @@ export const deleteHoliday = async (req: Request, res: Response) => {
 // Full Month Calendar Grid API Endpoint
 export const getCalendarMonthGrid = async (req: Request, res: Response) => {
   try {
-    const { monthId } = req.query;
+    const { monthId, classId } = req.query;
 
     let month = monthId
       ? await prisma.academicMonth.findUnique({ where: { id: String(monthId) }, include: { academicYear: true } })
@@ -158,22 +218,24 @@ export const getCalendarMonthGrid = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Academic Month not found' });
     }
 
-    // Ensure net working days are updated
-    const netWorkingDays = await calculateNetWorkingDaysForMonth(month.id);
+    const weeklyOffDayName = (month.academicYear?.weeklyOffDay || 'SUNDAY').toUpperCase();
+    const weeklyOffIdx = getWeeklyOffDayIndex(weeklyOffDayName);
+    const weeklyOffLabel = `${weeklyOffDayName.charAt(0)}${weeklyOffDayName.slice(1).toLowerCase()} Weekly Off`;
 
-    const monthMap: Record<string, number> = {
-      january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
-      july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
-    };
-    const monthIdx = monthMap[month.monthName.toLowerCase()] ?? 6;
+    // Ensure net working days are updated
+    const netWorkingDays = await calculateNetWorkingDaysForMonth(month.id, classId ? String(classId) : undefined);
+
+    const monthIdx = MONTH_MAP[month.monthName.toLowerCase()] ?? 6;
     const totalDaysInMonth = new Date(month.year, monthIdx + 1, 0).getDate();
     const firstDayWeekday = new Date(month.year, monthIdx, 1).getDay(); // 0 = Sun, 1 = Mon ...
 
-    const declaredHolidays = await prisma.institutionHoliday.findMany({
-      where: {
-        academicYearId: month.academicYearId,
-      },
-    });
+    const [declaredHolidays, classes] = await Promise.all([
+      prisma.institutionHoliday.findMany({
+        where: { academicYearId: month.academicYearId },
+      }),
+      prisma.class.findMany({ select: { id: true, name: true } }),
+    ]);
+    const classNameMap = new Map(classes.map((c) => [c.id, c.name]));
 
     const calendarDays: any[] = [];
     let sundayCount = 0;
@@ -186,31 +248,65 @@ export const getCalendarMonthGrid = async (req: Request, res: Response) => {
       const monthNumStr = (monthIdx + 1) < 10 ? `0${monthIdx + 1}` : `${monthIdx + 1}`;
       const fullDateStr = `${month.year}-${monthNumStr}-${dayStr}`;
 
-      const isSunday = dateObj.getDay() === 0;
-      if (isSunday) sundayCount++;
+      const isWeeklyOff = dateObj.getDay() === weeklyOffIdx;
+      if (isWeeklyOff) sundayCount++;
 
-      const matchingHoliday = declaredHolidays.find(
+      const matchingAll = declaredHolidays.filter(
         (h) => fullDateStr >= h.startDate && fullDateStr <= h.endDate
       );
 
-      if (matchingHoliday) {
-        if (matchingHoliday.type === 'HOSTEL_LEAVE') hostelLeaveCount++;
+      // Separate college-wide holidays from class-specific leaves
+      const collegeWideHoliday = matchingAll.find((h) => !h.type.startsWith('CLASS_LEAVE:'));
+      const matchingClassLeaves = matchingAll
+        .filter((h) => h.type.startsWith('CLASS_LEAVE:'))
+        .map((h) => {
+          const targetClassId = h.type.split(':')[1];
+          return {
+            id: h.id,
+            title: h.title,
+            classId: targetClassId,
+            className: classNameMap.get(targetClassId) || 'Class',
+          };
+        });
+
+      const activeClassLeave = classId
+        ? matchingClassLeaves.find((cl) => cl.classId === String(classId))
+        : null;
+
+      if (collegeWideHoliday) {
+        if (collegeWideHoliday.type === 'HOSTEL_LEAVE') hostelLeaveCount++;
         else holidayCount++;
       }
 
       const sessionsCount = await prisma.attendanceSession.count({
-        where: { date: fullDateStr },
+        where: { date: fullDateStr, ...(classId ? { classId: String(classId) } : {}) },
       });
+
+      const isHolidayForScope = Boolean(collegeWideHoliday) || Boolean(activeClassLeave) || isWeeklyOff;
 
       calendarDays.push({
         dayNumber: dayNum,
         dateString: fullDateStr,
         weekdayName: dateObj.toLocaleDateString('en-US', { weekday: 'short' }),
         weekdayIndex: dateObj.getDay(),
-        isSunday,
-        isHoliday: Boolean(matchingHoliday) || isSunday,
-        holidayTitle: matchingHoliday ? matchingHoliday.title : isSunday ? 'Sunday Weekly Off' : null,
-        holidayType: matchingHoliday ? matchingHoliday.type : isSunday ? 'WEEKLY_OFF' : 'WORKING_DAY',
+        isSunday: isWeeklyOff,
+        isWeeklyOff,
+        isHoliday: isHolidayForScope,
+        holidayTitle: collegeWideHoliday
+          ? collegeWideHoliday.title
+          : activeClassLeave
+          ? `Class ${activeClassLeave.className} Leave: ${activeClassLeave.title}`
+          : isWeeklyOff
+          ? weeklyOffLabel
+          : null,
+        holidayType: collegeWideHoliday
+          ? collegeWideHoliday.type
+          : activeClassLeave
+          ? 'CLASS_LEAVE'
+          : isWeeklyOff
+          ? 'WEEKLY_OFF'
+          : 'WORKING_DAY',
+        classLeaves: matchingClassLeaves,
         sessionsCount,
       });
     }
@@ -220,6 +316,7 @@ export const getCalendarMonthGrid = async (req: Request, res: Response) => {
       monthName: month.monthName,
       year: month.year,
       academicYearName: month.academicYear.name,
+      weeklyOffDay: weeklyOffDayName,
       workingDays: netWorkingDays,
       totalDaysInMonth,
       firstDayWeekday,

@@ -90,10 +90,11 @@ export const exportMonthlyReportToExcel = async (req: AuthRequest, res: Response
 
     const grandTotalTaken = subjectSummaries.reduce((sum, s) => sum + s.takenClasses, 0);
 
-    // Fetch Teacher Absences for this class & month
+    // Fetch full-day Teacher Absences for this class & month (partial single-period absences do NOT deduct a full working day)
     const teacherAbsences = await prisma.teacherAttendance.findMany({
       where: {
         date: { gte: startStr, lte: endStr },
+        period: null,
         OR: [{ classId: cls.id }, { classId: null }],
       },
     });

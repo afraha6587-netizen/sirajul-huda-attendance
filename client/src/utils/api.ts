@@ -24,7 +24,8 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 || error.response?.status === 403) {
+    // Only auto-logout on 401 (expired/invalid auth token), NOT on 403 (forbidden / business rules)
+    if (error.response?.status === 401) {
       if (window.location.pathname !== '/login' && window.location.pathname !== '/portal') {
         localStorage.removeItem('token');
         localStorage.removeItem('user');

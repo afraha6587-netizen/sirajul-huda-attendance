@@ -133,9 +133,12 @@ export const getDatabaseTableData = async (req: AuthRequest, res: Response) => {
   }
 };
 
-// Helper to safely escape CSV values
+// Helper to safely escape CSV values and neutralize spreadsheet formula injection
 function escapeCsv(val: any): string {
-  const str = String(val ?? '');
+  let str = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {
     return `"${str.replace(/"/g, '""')}"`;
   }

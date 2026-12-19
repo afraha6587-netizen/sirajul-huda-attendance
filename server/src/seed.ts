@@ -115,18 +115,23 @@ export async function ensureAdminSeeded() {
     }
   }
 
-  // 5. Create Initial Super Admin Account if missing
-  const adminPasswordHash = await bcrypt.hash('Admin@123456', 10);
-  const existingAdmin = await prisma.user.findUnique({ where: { email: 'admin@college.edu' } });
+  // 5. Create Initial Super Admin Account ONLY if no admin exists yet
+  const adminEmail = (process.env.INITIAL_ADMIN_EMAIL || 'admin@college.edu').trim().toLowerCase();
+  const existingAdmin = await prisma.user.findFirst({ where: { role: 'ADMIN' } });
   if (!existingAdmin) {
+    const adminPassword = process.env.INITIAL_ADMIN_PASSWORD || 'Admin@123456';
+    const adminPasswordHash = await bcrypt.hash(adminPassword, 10);
     await prisma.user.create({
       data: {
-        email: 'admin@college.edu',
+        email: adminEmail,
         name: 'Super Administrator',
         passwordHash: adminPasswordHash,
         role: 'ADMIN',
       },
     });
+    if (!process.env.INITIAL_ADMIN_PASSWORD) {
+      console.warn('⚠️ Created default Super Admin account. Please change the password immediately and set INITIAL_ADMIN_PASSWORD in env.');
+    }
   }
 
   console.log('✨ System database verified cleanly with 0 pre-seeded sample teachers or subjects!');

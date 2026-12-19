@@ -194,7 +194,9 @@ export const HolidaysPage: React.FC = () => {
             </div>
 
             <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-              <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">Sundays (Weekly Off)</span>
+              <span className="text-[10px] font-bold text-rose-500 uppercase tracking-wider">
+                {calendarGridData?.weeklyOffDay ? `${calendarGridData.weeklyOffDay.charAt(0)}${calendarGridData.weeklyOffDay.slice(1).toLowerCase()}s (Weekly Off)` : 'Weekly Off Days'}
+              </span>
               <div className="text-xl font-extrabold text-rose-600 mt-1">{calendarGridData.sundayCount} Days</div>
             </div>
 
@@ -269,19 +271,23 @@ export const HolidaysPage: React.FC = () => {
                   {calendarGridData?.calendarDays?.map((day: any) => {
                     const isSun = day.isSunday;
                     const isHostelLeave = day.holidayType === 'HOSTEL_LEAVE';
-                    const isHoliday = day.isHoliday && !isSun && !isHostelLeave;
+                    const isClassLeave = day.holidayType === 'CLASS_LEAVE';
+                    const isHoliday = day.isHoliday && !isSun && !isHostelLeave && !isClassLeave;
+                    const classLeaves: any[] = Array.isArray(day.classLeaves) ? day.classLeaves : [];
 
                     return (
                       <div
                         key={day.dayNumber}
                         onClick={() => setSelectedDayDetail(day)}
-                        className={`h-28 p-3 flex flex-col justify-between transition-all cursor-pointer hover:bg-brand-50/80 group border-b border-r border-slate-100 relative ${
+                        className={`h-28 p-3 flex flex-col justify-between transition-all cursor-pointer hover:bg-brand-50/80 group border-b border-r border-slate-100 relative overflow-hidden ${
                           isSun
                             ? 'bg-rose-50/40'
                             : isHostelLeave
                             ? 'bg-purple-50/50'
                             : isHoliday
                             ? 'bg-teal-50/40'
+                            : classLeaves.length > 0
+                            ? 'bg-amber-50/40'
                             : 'bg-white'
                         }`}
                       >
@@ -304,7 +310,7 @@ export const HolidaysPage: React.FC = () => {
                         <div className="space-y-1 mt-1">
                           {isSun && (
                             <span className="block px-2 py-0.5 rounded text-[9px] font-bold bg-rose-100 text-rose-800 border border-rose-200 truncate">
-                              Sunday Off
+                              {calendarGridData?.weeklyOffDay ? `${calendarGridData.weeklyOffDay.charAt(0)}${calendarGridData.weeklyOffDay.slice(1).toLowerCase()} Off` : 'Weekly Off'}
                             </span>
                           )}
 
@@ -320,7 +326,17 @@ export const HolidaysPage: React.FC = () => {
                             </span>
                           )}
 
-                          {!day.isHoliday && (
+                          {classLeaves.slice(0, 2).map((cl) => (
+                            <span
+                              key={cl.id}
+                              className="block px-2 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-900 border border-amber-200 truncate"
+                              title={`Class ${cl.className} Only: ${cl.title}`}
+                            >
+                              {cl.className}: {cl.title}
+                            </span>
+                          ))}
+
+                          {!day.isHoliday && classLeaves.length === 0 && (
                             <span className="block px-2 py-0.5 rounded text-[9px] font-semibold text-slate-500 bg-slate-100 truncate">
                               {day.sessionsCount > 0 ? `${day.sessionsCount} Sessions` : 'Working Day'}
                             </span>
@@ -370,12 +386,16 @@ export const HolidaysPage: React.FC = () => {
                       <td className="px-6 py-4">
                         <span
                           className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
-                            h.type === 'HOSTEL_LEAVE'
+                            h.isClassSpecific
+                              ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                              : h.type === 'HOSTEL_LEAVE'
                               ? 'bg-purple-100 text-purple-800 border border-purple-200'
                               : 'bg-teal-100 text-teal-800 border border-teal-200'
                           }`}
                         >
-                          {h.type.replace('_', ' ')}
+                          {h.isClassSpecific
+                            ? `Class ${h.targetClassName} Only`
+                            : h.type.replace('_', ' ')}
                         </span>
                       </td>
                       <td className="px-6 py-4 font-bold text-slate-800">{h.startDate}</td>

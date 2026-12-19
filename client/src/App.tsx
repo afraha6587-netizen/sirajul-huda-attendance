@@ -70,6 +70,14 @@ const ProtectedLayout: React.FC<{ children: React.ReactNode }> = ({ children }) 
   );
 };
 
+const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isAdmin, loading } = useAuth();
+  if (loading) return <PageFallback />;
+  if (!user) return <Navigate to="/login" replace />;
+  if (!isAdmin) return <Navigate to="/" replace />;
+  return <ProtectedLayout>{children}</ProtectedLayout>;
+};
+
 export const App: React.FC = () => {
   return (
     <AuthProvider>
@@ -94,45 +102,45 @@ export const App: React.FC = () => {
             <Route
               path="/classes"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <Classes />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
             <Route
               path="/students"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <Students />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
             <Route
               path="/subjects"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <Subjects />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
             <Route
               path="/teachers"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <Teachers />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
             <Route
               path="/class-assignments"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <ClassSubjectAssignments />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
@@ -175,9 +183,9 @@ export const App: React.FC = () => {
             <Route
               path="/academic-years"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <AcademicYearsPage />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
@@ -202,36 +210,36 @@ export const App: React.FC = () => {
             <Route
               path="/import-export"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <ImportExport />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
             <Route
               path="/database"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <DatabaseViewerPage />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
             <Route
               path="/users"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <UsersPage />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 
             <Route
               path="/settings"
               element={
-                <ProtectedLayout>
+                <AdminRoute>
                   <SettingsPage />
-                </ProtectedLayout>
+                </AdminRoute>
               }
             />
 

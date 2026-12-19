@@ -55,10 +55,19 @@ export const checkClassLeaveEndpoint = async (req: Request, res: Response) => {
   }
 };
 
+const VALID_STATUSES = new Set(['PRESENT', 'ABSENT', 'LEAVE']);
+
+function formatWhatsAppPhone(rawPhone: string): string {
+  const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
+  if (!cleanPhone) return '';
+  return cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+}
+
 export const saveAttendanceSession = async (req: Request, res: Response) => {
   try {
     const { classSubjectId, date, period, records, topicTaught, kitabPage, isEdit, sessionId } = req.body;
-    const userId = (req as any).user.id;
+    const reqUser = (req as any).user;
+    const userId = reqUser.id;
 
     if (!classSubjectId || !date || !records || !Array.isArray(records)) {
       return res.status(400).json({ error: 'classSubjectId, date, and student records array are required' });
@@ -73,6 +82,29 @@ export const saveAttendanceSession = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Class Subject assignment not found' });
     }
 
+    // Enforce teacher assignment ownership (Admins can mark any class/subject)
+    if (reqUser.role !== 'ADMIN') {
+      const teacherProfile = await prisma.teacher.findFirst({ where: { userId } });
+      if (!teacherProfile || cs.teacherId !== teacherProfile.id) {
+        return res.status(403).json({
+          error: 'Permission denied. You can only mark attendance for subjects assigned to you.',
+        });
+      }
+    }
+
+    // Validate all student status values & deduplicate by studentId
+    const dedupedRecordsMap = new Map<string, 'PRESENT' | 'ABSENT' | 'LEAVE'>();
+    for (const r of records) {
+      if (!r?.studentId || !VALID_STATUSES.has(r.status)) {
+        return res.status(400).json({ error: 'Each attendance record must have a valid studentId and status (PRESENT, ABSENT, or LEAVE).' });
+      }
+      dedupedRecordsMap.set(String(r.studentId), r.status);
+    }
+    const cleanRecords = Array.from(dedupedRecordsMap.entries()).map(([studentId, status]) => ({
+      studentId,
+      status,
+    }));
+
     const dateStr = String(date).trim();
 
     // Check if this date is declared as leave / holiday for this class
@@ -82,7 +114,7 @@ export const saveAttendanceSession = async (req: Request, res: Response) => {
       const msg = isClassSpecific
         ? `Attendance cannot be marked: This day (${dateStr}) is declared as leave for Class ${cs.class.name} because of: "${declaredLeave.title}".`
         : `Attendance cannot be marked: This day (${dateStr}) is declared as college-wide holiday/leave because of: "${declaredLeave.title}".`;
-      return res.status(403).json({
+      return res.status(409).json({
         error: msg,
         isDeclaredLeave: true,
         leaveReason: declaredLeave.title,
@@ -157,17 +189,56 @@ export const saveAttendanceSession = async (req: Request, res: Response) => {
       });
     }
 
-    // Insert attendance records
+    // Insert deduplicated attendance records
     await prisma.attendanceRecord.createMany({
-      data: records.map((r: any) => ({
+      data: cleanRecords.map((r) => ({
         sessionId: session!.id,
         studentId: r.studentId,
         status: r.status, // "PRESENT", "ABSENT", "LEAVE"
       })),
     });
 
-    // Also update Daily Attendance for each student on this date
-    for (const r of records) {
+    // Smart Daily Attendance sync: never overwrite an official LEAVE with ABSENT, and aggregate across all sessions on that date
+    const allDayRecords = await prisma.attendanceRecord.findMany({
+      where: {
+        session: {
+          classId: cs.classId,
+          date: dateStr,
+        },
+        studentId: { in: cleanRecords.map((r) => r.studentId) },
+      },
+      select: { studentId: true, status: true },
+    });
+
+    const dayStatusesByStudent = new Map<string, Set<string>>();
+    for (const rec of allDayRecords) {
+      if (!dayStatusesByStudent.has(rec.studentId)) {
+        dayStatusesByStudent.set(rec.studentId, new Set());
+      }
+      dayStatusesByStudent.get(rec.studentId)!.add(rec.status);
+    }
+
+    for (const r of cleanRecords) {
+      const existingDaily = await prisma.dailyAttendance.findUnique({
+        where: {
+          classId_studentId_date: {
+            classId: cs.classId,
+            studentId: r.studentId,
+            date: dateStr,
+          },
+        },
+      });
+
+      const statusSet = dayStatusesByStudent.get(r.studentId) || new Set([r.status]);
+      let resolvedDailyStatus: string;
+      if (statusSet.has('PRESENT')) {
+        resolvedDailyStatus = 'PRESENT';
+      } else if (statusSet.has('LEAVE') || existingDaily?.status === 'LEAVE') {
+        resolvedDailyStatus = 'LEAVE';
+      } else {
+        resolvedDailyStatus = 'ABSENT';
+      }
+
       await prisma.dailyAttendance.upsert({
         where: {
           classId_studentId_date: {
@@ -177,29 +248,29 @@ export const saveAttendanceSession = async (req: Request, res: Response) => {
           },
         },
         update: {
-          status: r.status,
+          status: resolvedDailyStatus,
         },
         create: {
           classId: cs.classId,
           studentId: r.studentId,
           date: dateStr,
-          status: r.status,
+          status: resolvedDailyStatus,
           createdById: userId,
         },
       });
     }
 
     // Generate WhatsApp Notification Links for Absent Students
-    const absentRecords = records.filter((r: any) => r.status === 'ABSENT' || r.status === 'LEAVE');
+    const absentRecords = cleanRecords.filter((r) => r.status === 'ABSENT' || r.status === 'LEAVE');
     const absentStudents = await prisma.student.findMany({
-      where: { id: { in: absentRecords.map((r: any) => r.studentId) } },
+      where: { id: { in: absentRecords.map((r) => r.studentId) } },
     });
 
     const whatsappAlerts = absentStudents.map((st) => {
       const phone = st.parentPhone || st.phone || '';
-      const text = `Sirajul Huda College Alert: Your ward ${st.name} (Reg No: ${st.registerNumber}) was marked ${
-        absentRecords.find((r: any) => r.studentId === st.id)?.status || 'ABSENT'
-      } for period ${period || 1} (${cs.subject.name}) on ${dateStr}.`;
+      const formattedPhone = formatWhatsAppPhone(phone);
+      const statusText = absentRecords.find((r) => r.studentId === st.id)?.status || 'ABSENT';
+      const text = `Sirajul Huda College Alert: Your ward ${st.name} (Reg No: ${st.registerNumber}) was marked ${statusText} for period ${period || 1} (${cs.subject.name}) on ${dateStr}.`;
 
       return {
         studentId: st.id,
@@ -207,7 +278,7 @@ export const saveAttendanceSession = async (req: Request, res: Response) => {
         registerNumber: st.registerNumber,
         phone,
         messageText: text,
-        whatsappUrl: phone ? `https://wa.me/${phone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(text)}` : null,
+        whatsappUrl: formattedPhone ? `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}` : null,
       };
     });
 
@@ -228,10 +299,31 @@ export const saveAttendanceSession = async (req: Request, res: Response) => {
 export const saveDailyAttendance = async (req: Request, res: Response) => {
   try {
     const { classId, date, records } = req.body;
-    const userId = (req as any).user.id;
+    const reqUser = (req as any).user;
+    const userId = reqUser.id;
 
     if (!classId || !date || !records || !Array.isArray(records)) {
       return res.status(400).json({ error: 'classId, date, and student records array are required' });
+    }
+
+    // Enforce teacher class assignment (Admins can mark any class)
+    if (reqUser.role !== 'ADMIN') {
+      const teacherProfile = await prisma.teacher.findFirst({ where: { userId } });
+      if (!teacherProfile) {
+        return res.status(403).json({ error: 'Permission denied. No teacher profile is linked to your account.' });
+      }
+      const assignedToClass = await prisma.classSubject.findFirst({
+        where: { classId, teacherId: teacherProfile.id, active: true },
+      });
+      if (!assignedToClass) {
+        return res.status(403).json({ error: 'Permission denied. You are not assigned to this class.' });
+      }
+    }
+
+    for (const r of records) {
+      if (!r?.studentId || !VALID_STATUSES.has(r.status)) {
+        return res.status(400).json({ error: 'Each daily attendance record must have a valid studentId and status (PRESENT, ABSENT, or LEAVE).' });
+      }
     }
 
     const dateStr = String(date).trim();
@@ -244,7 +336,7 @@ export const saveDailyAttendance = async (req: Request, res: Response) => {
       const msg = isClassSpecific
         ? `Daily attendance cannot be marked: This day (${dateStr}) is declared as leave for Class ${cls?.name || ''} because of: "${declaredLeave.title}".`
         : `Daily attendance cannot be marked: This day (${dateStr}) is declared as college-wide holiday/leave because of: "${declaredLeave.title}".`;
-      return res.status(403).json({
+      return res.status(409).json({
         error: msg,
         isDeclaredLeave: true,
         leaveReason: declaredLeave.title,

@@ -58,7 +58,7 @@ export const Teachers: React.FC = () => {
         name: '',
         code: `TCH-${Math.floor(100 + Math.random() * 900)}`,
         email: '',
-        password: 'teacher123',
+        password: '',
       });
     }
     setIsModalOpen(true);

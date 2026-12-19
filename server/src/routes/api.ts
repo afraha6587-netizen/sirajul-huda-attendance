@@ -25,11 +25,12 @@ import {
 } from '../controllers/attendanceController';
 import { getMonthlyAttendanceReport, getDashboardStats, getStudentsAtRisk } from '../controllers/reportController';
 import { exportMonthlyReportToExcel, importExcelData, importSubjectsExcel } from '../controllers/importExportController';
-import { getPublicStudentAttendance, seedSystem, cleanResetSystem } from '../controllers/publicController';
+import { getPublicStudentAttendance, getPublicStudentCertificate, seedSystem, cleanResetSystem } from '../controllers/publicController';
 import { getUsers, createUser, updateUser, deleteUser, getFailedLoginAttempts } from '../controllers/userController';
 import { getHolidays, createHoliday, deleteHoliday, getCalendarMonthGrid } from '../controllers/holidayController';
 import { getDatabaseOverview, getDatabaseTableData, exportFullDatabaseBackup, exportZipDatabaseBackup, restoreFullDatabaseBackup } from '../controllers/databaseController';
 import { authenticateToken, requireAdmin } from '../middleware/auth';
+import { createRateLimiter } from '../middleware/rateLimit';
 
 const router = Router();
 const upload = multer({
@@ -37,24 +38,39 @@ const upload = multer({
   limits: { fileSize: 50 * 1024 * 1024 },
 });
 
-// 1. PUBLIC ROUTES (No Token Required)
-router.post('/auth/login', login);
-router.post('/auth/register', registerTeacher);
-router.get('/public/student-attendance', getPublicStudentAttendance);
-router.get('/public/academic-months', getAcademicMonths);
-router.get('/public/seed', seedSystem);
-router.get('/public/clean-reset', cleanResetSystem);
+const authLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  message: 'Too many authentication attempts. Please wait a few minutes and try again.',
+});
+
+const publicLookupLimiter = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 40,
+  message: 'Too many lookup requests. Please wait a moment and try again.',
+});
+
+// 1. PUBLIC ROUTES (No Token Required — Read-Only & Rate-Limited)
+router.post('/auth/login', authLimiter, login);
+router.post('/auth/register', authLimiter, registerTeacher);
+router.get('/public/student-attendance', publicLookupLimiter, getPublicStudentAttendance);
+router.get('/public/student-certificate', publicLookupLimiter, getPublicStudentCertificate);
+router.get('/public/academic-months', publicLookupLimiter, getAcademicMonths);
 
 // 2. AUTHENTICATED ROUTES
 router.use(authenticateToken);
 router.get('/auth/me', me);
 
-// Interactive Database Inspector & Backup Routes (Authenticated Users)
-router.get('/database/overview', getDatabaseOverview);
-router.get('/database/table/:tableName', getDatabaseTableData);
-router.get('/database/backup', exportFullDatabaseBackup);
-router.get('/database/backup-zip', exportZipDatabaseBackup);
-router.post('/database/restore', upload.single('file'), restoreFullDatabaseBackup);
+// Admin Maintenance Routes (Previously dangerous public GET routes)
+router.post('/admin/seed', requireAdmin, seedSystem);
+router.post('/admin/clean-reset', requireAdmin, cleanResetSystem);
+
+// Interactive Database Inspector & Backup Routes (Super Admin Only)
+router.get('/database/overview', requireAdmin, getDatabaseOverview);
+router.get('/database/table/:tableName', requireAdmin, getDatabaseTableData);
+router.get('/database/backup', requireAdmin, exportFullDatabaseBackup);
+router.get('/database/backup-zip', requireAdmin, exportZipDatabaseBackup);
+router.post('/database/restore', requireAdmin, upload.single('file'), restoreFullDatabaseBackup);
 
 // Interactive Month Calendar Grid API Route
 router.get('/calendar/month-grid', getCalendarMonthGrid);

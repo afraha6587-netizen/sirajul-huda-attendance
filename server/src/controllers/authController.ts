@@ -15,9 +15,9 @@ export const login = async (req: AuthRequest, res: Response) => {
     }
 
     const cleanEmail = String(email).trim().toLowerCase();
-    const cleanPassword = String(password).trim();
+    const rawPassword = String(password);
 
-    let user = await prisma.user.findFirst({
+    const user = await prisma.user.findFirst({
       where: {
         email: {
           equals: cleanEmail,
@@ -26,59 +26,25 @@ export const login = async (req: AuthRequest, res: Response) => {
       include: { teacher: true },
     });
 
-    // Fail-safe auto-recovery for default Super Admin
-    if (cleanEmail === 'admin@college.edu' && cleanPassword === 'Admin@123456') {
-      const adminPasswordHash = await bcrypt.hash('Admin@123456', 10);
+    if (!user) {
+      await prisma.failedLoginAttempt.create({
+        data: {
+          email: cleanEmail,
+          ipAddress: (req.headers['x-forwarded-for'] || req.ip || '').toString().split(',')[0].trim(),
+        },
+      }).catch(() => {});
+      return res.status(401).json({ error: 'Invalid credentials' });
+    }
 
-      if (!user) {
-        console.log('⚡ Creating Super Admin account on request...');
-        user = await prisma.user.create({
-          data: {
-            email: 'admin@college.edu',
-            name: 'Super Administrator',
-            passwordHash: adminPasswordHash,
-            plainPassword: 'Admin@123456',
-            role: 'ADMIN',
-            isApproved: true,
-          },
-          include: { teacher: true },
-        });
-      } else {
-        // Force update admin password hash & plain password
-        user = await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            passwordHash: adminPasswordHash,
-            plainPassword: 'Admin@123456',
-            role: 'ADMIN',
-            isApproved: true,
-          },
-          include: { teacher: true },
-        });
-      }
-    } else {
-      if (!user) {
-        await prisma.failedLoginAttempt.create({
-          data: {
-            email: cleanEmail,
-            attemptedPassword: cleanPassword,
-            ipAddress: (req.headers['x-forwarded-for'] || req.ip || '').toString(),
-          },
-        }).catch(() => {});
-        return res.status(401).json({ error: 'Invalid credentials' });
-      }
-
-      const isMatch = await bcrypt.compare(cleanPassword, user.passwordHash);
-      if (!isMatch) {
-        await prisma.failedLoginAttempt.create({
-          data: {
-            email: cleanEmail,
-            attemptedPassword: cleanPassword,
-            ipAddress: (req.headers['x-forwarded-for'] || req.ip || '').toString(),
-          },
-        }).catch(() => {});
-        return res.status(401).json({ error: 'Invalid credentials' });
-      }
+    const isMatch = await bcrypt.compare(rawPassword, user.passwordHash);
+    if (!isMatch) {
+      await prisma.failedLoginAttempt.create({
+        data: {
+          email: cleanEmail,
+          ipAddress: (req.headers['x-forwarded-for'] || req.ip || '').toString().split(',')[0].trim(),
+        },
+      }).catch(() => {});
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     if (!user.isApproved && user.role !== 'ADMIN') {
@@ -125,7 +91,15 @@ export const registerTeacher = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Name, email, and password are required' });
     }
 
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const cleanName = String(name).trim();
+    const cleanEmail = String(email).trim().toLowerCase();
+    const rawPassword = String(password);
+
+    if (rawPassword.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+    }
+
+    const existingUser = await prisma.user.findUnique({ where: { email: cleanEmail } });
     if (existingUser) {
       return res.status(400).json({ error: 'This email is already registered' });
     }
@@ -138,25 +112,27 @@ export const registerTeacher = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: `Teacher code ${teacherCode} is already taken` });
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(rawPassword, 10);
 
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        passwordHash,
-        role: 'TEACHER',
-        isApproved: false, // Requires Admin Approval
-      },
-    });
+    await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          name: cleanName,
+          email: cleanEmail,
+          passwordHash,
+          role: 'TEACHER',
+          isApproved: false, // Requires Admin Approval
+        },
+      });
 
-    await prisma.teacher.create({
-      data: {
-        name,
-        code: teacherCode,
-        userId: user.id,
-        active: false, // Inactive until Admin approval
-      },
+      await tx.teacher.create({
+        data: {
+          name: cleanName,
+          code: teacherCode,
+          userId: user.id,
+          active: false, // Inactive until Admin approval
+        },
+      });
     });
 
     res.status(201).json({

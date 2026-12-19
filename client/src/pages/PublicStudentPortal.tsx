@@ -40,10 +40,13 @@ export const PublicStudentPortal: React.FC = () => {
       });
       setStudentData(res.data);
 
-      // Also pre-fetch Certificate payload
-      if (res.data.student?.id) {
-        const certRes = await api.get(`/students/${res.data.student.id}/certificate`, {
-          params: { monthId: selectedMonthId },
+      // Pre-fetch public Certificate payload using exact Register Number
+      if (res.data.student?.registerNumber) {
+        const certRes = await api.get('/public/student-certificate', {
+          params: {
+            registerNumber: res.data.student.registerNumber,
+            monthId: selectedMonthId,
+          },
         });
         setCertificateData(certRes.data);
       }
@@ -235,7 +238,7 @@ export const PublicStudentPortal: React.FC = () => {
                 Sirajul Huda College Attendance Lookup
               </h2>
               <p className="text-xs sm:text-sm text-slate-400 mt-1">
-                Enter your official Register Number, Roll Number, or Name to check subject performance and day-wise leave.
+                Enter your exact official Register Number to check subject performance, official leave, and NOC eligibility.
               </p>
             </div>
 
@@ -245,7 +248,7 @@ export const PublicStudentPortal: React.FC = () => {
                 <input
                   type="text"
                   required
-                  placeholder="Enter Register No or Roll No (e.g. 101)"
+                  placeholder="Enter exact Register No (e.g. SHC-D3-001)"
                   value={registerNumber}
                   onChange={(e) => setRegisterNumber(e.target.value)}
                   className="w-full pl-12 pr-4 py-3.5 rounded-2xl bg-slate-950/80 border border-slate-700 text-white placeholder-slate-500 text-sm font-semibold focus:border-brand-500 focus:outline-none transition-all"

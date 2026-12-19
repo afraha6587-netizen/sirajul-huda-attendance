@@ -33,7 +33,7 @@ export const Sidebar: React.FC = () => {
     api.get('/settings')
       .then((res) => {
         if (res.data?.collegeName) {
-          setCollegeName('Sirajul Huda College');
+          setCollegeName(res.data.collegeName);
         }
       })
       .catch(() => {});
@@ -77,7 +77,9 @@ export const Sidebar: React.FC = () => {
       <div className="p-5 border-b border-slate-800 flex items-center gap-3">
         <img src="/logo.png" alt="Sirajul Huda Logo" className="w-10 h-10 object-contain rounded-xl bg-white p-1 shadow-md shrink-0" />
         <div className="overflow-hidden">
-          <h1 className="text-white font-extrabold text-sm leading-tight truncate">Sirajul Huda College</h1>
+          <h1 className="text-white font-extrabold text-sm leading-tight truncate" title={collegeName}>
+            {collegeName}
+          </h1>
           <p className="text-[10px] text-brand-400 font-semibold uppercase tracking-wider mt-0.5">Attendance System</p>
         </div>
       </div>

@@ -11,9 +11,9 @@ export const getStudents = async (req: Request, res: Response) => {
     if (search && String(search).trim() !== '') {
       const q = String(search).trim();
       where.OR = [
-        { name: { contains: q, mode: 'insensitive' } },
-        { registerNumber: { contains: q, mode: 'insensitive' } },
-        { admissionNo: { contains: q, mode: 'insensitive' } },
+        { name: { contains: q } },
+        { registerNumber: { contains: q } },
+        { admissionNo: { contains: q } },
         ...(isNaN(Number(q)) ? [] : [{ rollNumber: Number(q) }]),
       ];
     }
@@ -264,9 +264,16 @@ export const addStudentRemark = async (req: any, res: Response) => {
   }
 };
 
-export const deleteStudentRemark = async (req: Request, res: Response) => {
+export const deleteStudentRemark = async (req: any, res: Response) => {
   try {
     const { remarkId } = req.params;
+    const existing = await prisma.studentRemark.findUnique({ where: { id: remarkId } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Remark not found' });
+    }
+    if (req.user?.role !== 'ADMIN' && existing.createdById !== req.user?.id) {
+      return res.status(403).json({ error: 'Permission denied. You can only delete remarks you added.' });
+    }
     await prisma.studentRemark.delete({ where: { id: remarkId } });
     res.json({ message: 'Remark deleted successfully' });
   } catch (error: any) {

@@ -9,7 +9,6 @@ export const UsersPage: React.FC = () => {
   const [users, setUsers] = useState<any[]>([]);
   const [failedLogins, setFailedLogins] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [showPasswords, setShowPasswords] = useState<Record<string, boolean>>({});
   const [showModalPassword, setShowModalPassword] = useState(false);
 
   // User limits state
@@ -292,32 +291,22 @@ export const UsersPage: React.FC = () => {
                   <tr>
                     <th className="px-6 py-3.5">Name</th>
                     <th className="px-6 py-3.5">Email / User ID</th>
-                    <th className="px-6 py-3.5">Password</th>
+                    <th className="px-6 py-3.5">Password Status</th>
                     <th className="px-6 py-3.5">Role</th>
                     <th className="px-6 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
                   {users.map((usr) => {
-                    const isVisible = showPasswords[usr.id];
-                    const displayPass = usr.plainPassword || (usr.role === 'ADMIN' ? 'Admin@123456' : '••••••••');
-
                     return (
                       <tr key={usr.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="px-6 py-4 font-bold text-slate-900">{usr.name}</td>
                         <td className="px-6 py-4 font-semibold text-brand-700">{usr.email}</td>
-                        <td className="px-6 py-4 font-mono text-slate-800">
-                          <div className="flex items-center gap-2">
-                            <span>{isVisible ? displayPass : '••••••••'}</span>
-                            <button
-                              type="button"
-                              onClick={() => setShowPasswords({ ...showPasswords, [usr.id]: !isVisible })}
-                              className="text-slate-400 hover:text-slate-700"
-                              title="Toggle password view"
-                            >
-                              {isVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                            </button>
-                          </div>
+                        <td className="px-6 py-4 text-slate-500">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                            <Key className="w-3 h-3" />
+                            Encrypted (bcrypt)
+                          </span>
                         </td>
                         <td className="px-6 py-4">
                           <span
@@ -364,7 +353,7 @@ export const UsersPage: React.FC = () => {
                     <span>Failed & Force-Login Attempts Log ({failedLogins.length})</span>
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Displays passwords typed during failed or force login attempts (e.g. 3+ attempts)
+                    Tracks failed login attempts by email and IP address (passwords are never stored in plain text)
                   </p>
                 </div>
               </div>
@@ -376,7 +365,6 @@ export const UsersPage: React.FC = () => {
                       <tr>
                         <th className="px-4 py-3">Timestamp</th>
                         <th className="px-4 py-3">Attempted Email / ID</th>
-                        <th className="px-4 py-3">Attempted Password Typed</th>
                         <th className="px-4 py-3">IP Address</th>
                       </tr>
                     </thead>
@@ -387,9 +375,6 @@ export const UsersPage: React.FC = () => {
                             {new Date(fl.createdAt).toLocaleString()}
                           </td>
                           <td className="px-4 py-3 font-bold text-rose-700">{fl.email}</td>
-                          <td className="px-4 py-3 font-mono font-bold text-slate-900 bg-rose-50/50">
-                            {fl.attemptedPassword}
-                          </td>
                           <td className="px-4 py-3 text-slate-400 font-mono text-[11px]">
                             {fl.ipAddress || 'Unknown'}
                           </td>
