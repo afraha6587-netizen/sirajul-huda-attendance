@@ -177,15 +177,16 @@ model DailyAttendance {
 }
 
 model SystemSettings {
-  id                  String @id @default("1")
-  collegeName         String @default("Sirajul Huda College of Science and Integrated Studies, Nadapuram (Affiliated to Jamiathul Hind Al Islamiya)")
-  logoUrl             String @default("")
-  attendanceThreshold Float  @default(75.0)
-  timezone            String @default("Asia/Kolkata")
-  dateFormat          String @default("YYYY-MM-DD")
-  weeklyOffDay        String @default("SUNDAY")
-  maxAdmins           Int    @default(2)
-  maxTeachers         Int    @default(6)
+  id                  String    @id @default("1")
+  collegeName         String    @default("Sirajul Huda College of Science and Integrated Studies, Nadapuram (Affiliated to Jamiathul Hind Al Islamiya)")
+  logoUrl             String    @default("")
+  attendanceThreshold Float     @default(75.0)
+  timezone            String    @default("Asia/Kolkata")
+  dateFormat          String    @default("YYYY-MM-DD")
+  weeklyOffDay        String    @default("SUNDAY")
+  maxAdmins           Int       @default(2)
+  maxTeachers         Int       @default(6)
+  lastBackupAt        DateTime?
 }
 
 model AuditLog {

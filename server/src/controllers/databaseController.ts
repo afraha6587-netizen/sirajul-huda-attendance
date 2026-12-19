@@ -39,7 +39,7 @@ export const getDatabaseOverview = async (_req: AuthRequest, res: Response) => {
     res.json({
       databaseType,
       status: 'ONLINE & HEALTHY',
-      lastBackupTime: new Date().toISOString(),
+      lastBackupTime: settings?.lastBackupAt ? settings.lastBackupAt.toISOString() : null,
       counts: {
         students: studentCount,
         attendanceSessions: sessionCount,
@@ -334,6 +334,13 @@ export const exportFullDatabaseBackup = async (_req: AuthRequest, res: Response)
       },
     };
 
+    // Record last backup timestamp for weekly reminder banner
+    await prisma.systemSettings.upsert({
+      where: { id: '1' },
+      update: { lastBackupAt: new Date() },
+      create: { id: '1', lastBackupAt: new Date() },
+    }).catch(() => {});
+
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
     res.setHeader(
@@ -429,6 +436,13 @@ export const exportZipDatabaseBackup = async (_req: AuthRequest, res: Response) 
     zip.addFile('marked_daily_attendance.csv', Buffer.from(data.markedDailyCsv, 'utf8'));
 
     const zipBuffer = zip.toBuffer();
+
+    // Record last backup timestamp for weekly reminder banner
+    await prisma.systemSettings.upsert({
+      where: { id: '1' },
+      update: { lastBackupAt: new Date() },
+      create: { id: '1', lastBackupAt: new Date() },
+    }).catch(() => {});
 
     const dateStr = new Date().toISOString().split('T')[0];
     res.setHeader('Content-Type', 'application/zip');

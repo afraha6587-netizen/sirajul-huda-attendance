@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Edit2, Trash2, Users, BookOpen, GraduationCap, CheckCircle2 } from 'lucide-react';
+import { Plus, Edit2, Trash2, Users, BookOpen, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import api from '../utils/api';
-import { Class, AcademicYear } from '../types';
+import { Class, AcademicYear, Student } from '../types';
 import { Navbar } from '../components/Navbar';
 import { Modal } from '../components/Modal';
 
@@ -14,6 +14,81 @@ export const Classes: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<Class | null>(null);
   const [formData, setFormData] = useState({ name: '', academicYearId: '' });
+
+  // End-of-Year Promotion Modal State
+  const [isPromoteOpen, setIsPromoteOpen] = useState(false);
+  const [fromClassId, setFromClassId] = useState('');
+  const [toClassId, setToClassId] = useState('');
+  const [promoteStudentsList, setPromoteStudentsList] = useState<Student[]>([]);
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [loadingPromoteList, setLoadingPromoteList] = useState(false);
+  const [promoting, setPromoting] = useState(false);
+
+  const openPromoteModal = () => {
+    const firstId = classes[0]?.id || '';
+    const secondId = classes[1]?.id || '';
+    setFromClassId(firstId);
+    setToClassId(secondId);
+    setIsPromoteOpen(true);
+  };
+
+  useEffect(() => {
+    if (!isPromoteOpen || !fromClassId) {
+      setPromoteStudentsList([]);
+      setSelectedStudentIds([]);
+      return;
+    }
+    setLoadingPromoteList(true);
+    api.get('/students', { params: { classId: fromClassId } })
+      .then((res) => {
+        const list: Student[] = Array.isArray(res.data) ? res.data : [];
+        setPromoteStudentsList(list);
+        setSelectedStudentIds(list.map((s) => s.id));
+      })
+      .catch(() => {
+        setPromoteStudentsList([]);
+        setSelectedStudentIds([]);
+      })
+      .finally(() => setLoadingPromoteList(false));
+  }, [isPromoteOpen, fromClassId]);
+
+  const togglePromoteStudent = (id: string) => {
+    setSelectedStudentIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handlePromoteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!fromClassId || !toClassId || fromClassId === toClassId) {
+      alert('Please select two different classes.');
+      return;
+    }
+    if (selectedStudentIds.length === 0) {
+      alert('Please select at least one student to promote.');
+      return;
+    }
+    const fromName = classes.find((c) => c.id === fromClassId)?.name || '';
+    const toName = classes.find((c) => c.id === toClassId)?.name || '';
+    if (!window.confirm(`Promote ${selectedStudentIds.length} student(s) from Class ${fromName} to Class ${toName}? Past attendance records will remain intact.`)) {
+      return;
+    }
+    setPromoting(true);
+    try {
+      const res = await api.post('/classes/promote', {
+        fromClassId,
+        toClassId,
+        studentIds: selectedStudentIds,
+      });
+      alert(res.data.message || 'Students promoted successfully!');
+      setIsPromoteOpen(false);
+      fetchData();
+    } catch (err: any) {
+      alert(err.response?.data?.error || 'Failed to promote students');
+    } finally {
+      setPromoting(false);
+    }
+  };
 
   const fetchData = async () => {
     try {
@@ -78,18 +153,29 @@ export const Classes: React.FC = () => {
       <Navbar title="Class Management" subtitle="Create and manage college classes (D-3, D-1, HS-1, HS-2, etc.)" />
 
       <main className="max-w-7xl mx-auto px-6 pt-6 space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-slate-900">Configured Classes ({classes.length})</h2>
             <p className="text-xs text-slate-500">Every class can have unique subject and teacher assignments</p>
           </div>
-          <button
-            onClick={() => handleOpenModal()}
-            className="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md flex items-center gap-2 transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add New Class</span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            {classes.length >= 2 && (
+              <button
+                onClick={openPromoteModal}
+                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md flex items-center gap-2 transition-colors"
+              >
+                <ArrowUpRight className="w-4 h-4" />
+                <span>Promote Class</span>
+              </button>
+            )}
+            <button
+              onClick={() => handleOpenModal()}
+              className="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-xs shadow-md flex items-center gap-2 transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New Class</span>
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -207,6 +293,126 @@ export const Classes: React.FC = () => {
               className="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-md"
             >
               {editingClass ? 'Update Class' : 'Create Class'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* End-of-Year Class Promotion Modal */}
+      <Modal
+        isOpen={isPromoteOpen}
+        onClose={() => setIsPromoteOpen(false)}
+        title="End-of-Year Class Promotion"
+      >
+        <form onSubmit={handlePromoteSubmit} className="space-y-4 text-xs">
+          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 font-medium">
+            Move students up to the next class in one click. Past attendance records are kept safely untouched.
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                From Class
+              </label>
+              <select
+                required
+                value={fromClassId}
+                onChange={(e) => setFromClassId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-900 focus:border-brand-600 focus:outline-none"
+              >
+                {classes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    Class {c.name} ({c._count?.students || 0})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+                Promote To Class
+              </label>
+              <select
+                required
+                value={toClassId}
+                onChange={(e) => setToClassId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-900 focus:border-brand-600 focus:outline-none"
+              >
+                {classes
+                  .filter((c) => c.id !== fromClassId)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      Class {c.name} ({c._count?.students || 0})
+                    </option>
+                  ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-700">
+                Select Students ({selectedStudentIds.length} / {promoteStudentsList.length})
+              </span>
+              {promoteStudentsList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedStudentIds(
+                      selectedStudentIds.length === promoteStudentsList.length
+                        ? []
+                        : promoteStudentsList.map((s) => s.id)
+                    )
+                  }
+                  className="text-brand-600 font-bold hover:underline"
+                >
+                  {selectedStudentIds.length === promoteStudentsList.length ? 'Uncheck All' : 'Select All'}
+                </button>
+              )}
+            </div>
+
+            <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-white">
+              {loadingPromoteList ? (
+                <div className="p-6 text-center text-slate-400">Loading students...</div>
+              ) : promoteStudentsList.length > 0 ? (
+                promoteStudentsList.map((st) => {
+                  const checked = selectedStudentIds.includes(st.id);
+                  return (
+                    <label
+                      key={st.id}
+                      className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => togglePromoteStudent(st.id)}
+                        className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span className="font-bold text-slate-900">#{st.rollNumber} {st.name}</span>
+                      <span className="text-[10px] text-slate-500 ml-auto font-mono">{st.registerNumber}</span>
+                    </label>
+                  );
+                })
+              ) : (
+                <div className="p-6 text-center text-slate-400">No active students in this class.</div>
+              )}
+            </div>
+          </div>
+
+          <div className="pt-3 flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setIsPromoteOpen(false)}
+              className="px-4 py-2 rounded-xl text-slate-600 text-xs font-bold hover:bg-slate-100"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={promoting || selectedStudentIds.length === 0 || fromClassId === toClassId}
+              className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-md disabled:opacity-50"
+            >
+              {promoting ? 'Promoting...' : `Promote ${selectedStudentIds.length} Student(s)`}
             </button>
           </div>
         </form>

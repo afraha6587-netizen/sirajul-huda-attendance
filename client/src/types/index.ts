@@ -139,6 +139,7 @@ export interface StudentMonthlyReport {
   slNo: number;
   registerNumber: string;
   studentName: string;
+  parentPhone?: string;
   subjectStats: MonthlySubjectStat[];
   grandTotalAttended: number;
   grandTotalTaken: number;

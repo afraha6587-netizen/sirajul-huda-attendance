@@ -7,7 +7,7 @@ import {
   getSubjectMonthlyConfigs, updateSubjectMonthlyConfig,
   getSettings, updateSettings,
 } from '../controllers/academicController';
-import { getClasses, getClassById, createClass, updateClass, deleteClass } from '../controllers/classController';
+import { getClasses, getClassById, createClass, updateClass, deleteClass, promoteStudents } from '../controllers/classController';
 import {
   getStudents, getStudentById, createStudent, updateStudent, deleteStudent,
   getStudentCertificate, getStudentRemarks, addStudentRemark, deleteStudentRemark,
@@ -104,6 +104,7 @@ router.put('/settings', requireAdmin, updateSettings);
 
 // Class Routes
 router.get('/classes', getClasses);
+router.post('/classes/promote', requireAdmin, promoteStudents);
 router.get('/classes/:id', getClassById);
 router.post('/classes', requireAdmin, createClass);
 router.put('/classes/:id', requireAdmin, updateClass);

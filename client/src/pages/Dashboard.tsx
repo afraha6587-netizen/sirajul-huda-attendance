@@ -32,6 +32,12 @@ export const Dashboard: React.FC = () => {
   // Modals state
   const [showStudentsModal, setShowStudentsModal] = useState(false);
   const [showTeacherAttendanceModal, setShowTeacherAttendanceModal] = useState(false);
+  const [dismissBackupReminder, setDismissBackupReminder] = useState(false);
+
+  const daysSinceBackup = stats?.lastBackupAt
+    ? Math.floor((Date.now() - new Date(stats.lastBackupAt).getTime()) / (1000 * 60 * 60 * 24))
+    : null;
+  const needsBackup = isAdmin && !dismissBackupReminder && stats && (daysSinceBackup === null || daysSinceBackup >= 7);
 
   useEffect(() => {
     let active = true;
@@ -69,6 +75,42 @@ export const Dashboard: React.FC = () => {
         </div>
       ) : (
       <main className="max-w-7xl mx-auto px-6 pt-6 space-y-6">
+        {/* Weekly Backup Reminder Banner (Super Admin Only) */}
+        {needsBackup && (
+          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-start sm:items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="text-xs">
+                <p className="font-extrabold text-amber-950">
+                  {daysSinceBackup === null
+                    ? 'Weekly Backup Reminder: No backup downloaded yet'
+                    : `Weekly Backup Reminder: Last backup was ${daysSinceBackup} day${daysSinceBackup === 1 ? '' : 's'} ago`}
+                </p>
+                <p className="text-amber-800 mt-0.5">
+                  Download a full backup (.json or .zip) so all marked attendance records stay safe.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                to="/database"
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition-colors"
+              >
+                Download Backup →
+              </Link>
+              <button
+                type="button"
+                onClick={() => setDismissBackupReminder(true)}
+                className="px-3 py-2 rounded-xl text-amber-800 hover:bg-amber-100 text-xs font-bold"
+              >
+                Later
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Top KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {kpiCards.map((card, idx) => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Printer, FileSpreadsheet, Filter, Sparkles, AlertTriangle } from 'lucide-react';
+import { Download, Printer, FileSpreadsheet, Filter, Sparkles, AlertTriangle, MessageSquare } from 'lucide-react';
 import api from '../utils/api';
 import { Class, AcademicMonth, MonthlyReportData } from '../types';
 import { Navbar } from '../components/Navbar';
@@ -63,6 +63,25 @@ export const MonthlyReport: React.FC = () => {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const buildParentMonthlyWhatsAppUrl = (st: any) => {
+    const rawPhone = st.parentPhone || '';
+    const cleanPhone = String(rawPhone).replace(/[^0-9]/g, '');
+    if (!cleanPhone || !reportData) return null;
+    const formattedPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
+    const statusText = st.isAtRisk
+      ? `Below Threshold (${reportData.threshold}%)`
+      : 'Good Standing';
+    const text = [
+      `Sirajul Huda College — Monthly Attendance Summary`,
+      `Month: ${reportData.monthName} ${reportData.year}`,
+      `Student: ${st.studentName} (Reg: ${st.registerNumber}, Class ${reportData.className})`,
+      `Day-wise: ${st.presentDays}P / ${st.monthlyLeave}A / ${st.studentDailyLeave || 0}L (Net ${st.netWorkingDays ?? st.workingDays} days) — ${st.dayWisePercentage}%`,
+      `Period-wise: ${st.sessionWiseAttended ?? st.grandTotalAttended}/${st.sessionWiseNetTaken ?? st.grandTotalTaken} periods — ${st.sessionWisePercentage ?? st.overallPercentage}%`,
+      `Status: ${statusText}`,
+    ].join('\n');
+    return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`;
   };
 
   const handleExportExcel = async () => {
@@ -253,6 +272,11 @@ export const MonthlyReport: React.FC = () => {
                     <th className="border border-slate-700 px-3 py-2 bg-brand-900 text-brand-100" colSpan={2}>
                       DAY-WISE TOTAL (DAILY)
                     </th>
+
+                    {/* WhatsApp Monthly Summary Header (Hidden on Print) */}
+                    <th className="no-print border border-slate-700 px-2 py-2 bg-emerald-950 text-emerald-200" rowSpan={2}>
+                      PARENT
+                    </th>
                   </tr>
 
                   {/* Sub-headers for Attended & Percentage */}
@@ -381,6 +405,27 @@ export const MonthlyReport: React.FC = () => {
                         }`}
                       >
                         {st.dayWisePercentage}%
+                      </td>
+
+                      {/* One-Click WhatsApp Monthly Summary to Parent */}
+                      <td className="no-print border border-slate-200 px-2 py-2.5 text-center">
+                        {(() => {
+                          const waUrl = buildParentMonthlyWhatsAppUrl(st);
+                          return waUrl ? (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold shadow-xs transition-colors whitespace-nowrap"
+                              title="Send monthly attendance summary to parent on WhatsApp"
+                            >
+                              <MessageSquare className="w-3 h-3" />
+                              <span>Send</span>
+                            </a>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 italic">—</span>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))}

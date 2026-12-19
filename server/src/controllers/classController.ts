@@ -124,3 +124,44 @@ export const deleteClass = async (req: AuthRequest, res: Response) => {
     res.status(400).json({ error: error.message || 'Failed to delete class' });
   }
 };
+
+export const promoteStudents = async (req: AuthRequest, res: Response) => {
+  try {
+    const { fromClassId, toClassId, studentIds } = req.body;
+
+    if (!fromClassId || !toClassId) {
+      return res.status(400).json({ error: 'Source class and destination class are required' });
+    }
+    if (fromClassId === toClassId) {
+      return res.status(400).json({ error: 'Source and destination class cannot be the same' });
+    }
+
+    const [fromClass, toClass] = await Promise.all([
+      prisma.class.findUnique({ where: { id: String(fromClassId) } }),
+      prisma.class.findUnique({ where: { id: String(toClassId) } }),
+    ]);
+
+    if (!fromClass || !toClass) {
+      return res.status(404).json({ error: 'Source or destination class not found' });
+    }
+
+    const whereClause: any = { classId: String(fromClassId), active: true };
+    if (Array.isArray(studentIds) && studentIds.length > 0) {
+      whereClause.id = { in: studentIds.map(String) };
+    }
+
+    const result = await prisma.student.updateMany({
+      where: whereClause,
+      data: { classId: String(toClassId) },
+    });
+
+    res.json({
+      message: `Successfully promoted ${result.count} student(s) from Class ${fromClass.name} to Class ${toClass.name}.`,
+      promotedCount: result.count,
+      fromClassName: fromClass.name,
+      toClassName: toClass.name,
+    });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'Failed to promote students' });
+  }
+};

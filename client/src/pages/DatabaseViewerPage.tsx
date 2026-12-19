@@ -249,6 +249,12 @@ export const DatabaseViewerPage: React.FC = () => {
               <p className="text-xs text-slate-300 mt-1 max-w-xl">
                 All attendance logs, student rosters, classes, and settings are stored in real-time. Download full JSON or ZIP backups at any time with Z+ Security.
               </p>
+              <p className="text-[11px] text-emerald-300 font-bold mt-2">
+                Last Backup:{' '}
+                {overview?.lastBackupTime
+                  ? new Date(overview.lastBackupTime).toLocaleString()
+                  : 'No backup downloaded yet'}
+              </p>
             </div>
           </div>
 
